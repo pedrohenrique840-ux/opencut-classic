@@ -152,6 +152,22 @@ export const ACTIONS = {
 
 export type TAction = keyof typeof ACTIONS;
 
+/** Actions whose arguments are required, so they can't be bound to a key. */
+const ACTIONS_WITH_REQUIRED_ARGS: ReadonlySet<string> = new Set<TAction>([
+	"remove-media-asset",
+	"remove-media-assets",
+]);
+
+export function isAction(value: string): value is TAction {
+	return Object.prototype.hasOwnProperty.call(ACTIONS, value);
+}
+
+export function isActionWithOptionalArgs(
+	value: string,
+): value is TActionWithOptionalArgs {
+	return isAction(value) && !ACTIONS_WITH_REQUIRED_ARGS.has(value);
+}
+
 const ACTION_DEFAULT_SHORTCUTS = [
 	["toggle-play", ["space", "k"]],
 	["seek-forward", ["l"]],
