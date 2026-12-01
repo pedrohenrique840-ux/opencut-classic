@@ -3,6 +3,8 @@ import type { Effect, EffectPass } from "@/effects/types";
 import type { Mask } from "@/masks/types";
 import type { BlendMode, Transform } from "@/rendering";
 import type { RetimeConfig, VisualElement } from "@/timeline";
+import type { ClipMotion } from "@/motion";
+import type { ColorGrade } from "@/color-grade";
 
 export interface VisualNodeParams {
 	duration: number;
@@ -16,6 +18,10 @@ export interface VisualNodeParams {
 	blendMode?: BlendMode;
 	effects?: Effect[];
 	masks?: Mask[];
+	/** In/out animations, transitions already merged in. */
+	motion?: ClipMotion;
+	/** Color filter + adjustments (video, image and sticker only). */
+	colorGrade?: ColorGrade | null;
 }
 
 export interface ResolvedVisualNodeState {

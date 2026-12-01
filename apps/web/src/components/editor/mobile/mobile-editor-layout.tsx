@@ -7,6 +7,7 @@ import {
 	ArrowTurnBackwardIcon,
 	Cancel01Icon,
 	ClosedCaptionIcon,
+	ColorsIcon,
 	Copy01Icon,
 	Delete02Icon,
 	Folder03Icon,
@@ -18,7 +19,9 @@ import {
 	ScissorIcon,
 	Settings01Icon,
 	SlidersHorizontalIcon,
+	StarsIcon,
 	TextIcon,
+	TransitionTopIcon,
 	ViewOffSlashIcon,
 	VolumeOffIcon,
 } from "@hugeicons/core-free-icons";
@@ -33,8 +36,25 @@ import {
 } from "@/components/editor/panels/assets/assets-panel-store";
 import { AssetsPanelView } from "@/components/editor/panels/assets";
 import { PropertiesPanel } from "@/components/editor/panels/properties";
+import {
+	AnimationPanel,
+	FilterPanel,
+	supportsColorGrade,
+	supportsMotion,
+	TransitionPanel,
+	useSelectedClip,
+} from "./clip-style-panels";
 
-type OpenSheet = { kind: "assets"; tab: Tab } | { kind: "properties" } | null;
+type ClipSheetKind = "properties" | "animation" | "transition" | "filters";
+
+type OpenSheet = { kind: "assets"; tab: Tab } | { kind: ClipSheetKind } | null;
+
+const CLIP_SHEET_TITLES: Record<ClipSheetKind, string> = {
+	properties: "Editar",
+	animation: "Animação",
+	transition: "Transição",
+	filters: "Filtros",
+};
 
 const ASSET_TOOLS: { tab: Tab; label: string; icon: IconSvgElement }[] = [
 	{ tab: "media", label: "Mídia", icon: Folder03Icon },
@@ -70,9 +90,9 @@ export function MobileEditorLayout({ preview }: { preview: ReactNode }) {
 	);
 	const hasSelection = selectedCount > 0;
 
-	// Properties only make sense while something is selected.
+	// Clip panels only make sense while something is selected.
 	useEffect(() => {
-		if (!hasSelection && sheet?.kind === "properties") setSheet(null);
+		if (!hasSelection && sheet && sheet.kind !== "assets") setSheet(null);
 	}, [hasSelection, sheet]);
 
 	const openAssets = (tab: Tab) => {
@@ -83,7 +103,9 @@ export function MobileEditorLayout({ preview }: { preview: ReactNode }) {
 	const sheetTitle =
 		sheet?.kind === "assets"
 			? (ASSET_TOOLS.find((tool) => tool.tab === sheet.tab)?.label ?? "")
-			: "Editar";
+			: sheet
+				? CLIP_SHEET_TITLES[sheet.kind]
+				: "";
 
 	return (
 		<div className="flex size-full min-h-0 flex-col">
@@ -99,8 +121,8 @@ export function MobileEditorLayout({ preview }: { preview: ReactNode }) {
 
 			{hasSelection ? (
 				<SelectionToolbar
-					onEdit={() => setSheet({ kind: "properties" })}
-					isEditOpen={sheet?.kind === "properties"}
+					openSheet={sheet?.kind === "assets" ? null : (sheet?.kind ?? null)}
+					onOpen={(kind) => setSheet({ kind })}
 				/>
 			) : (
 				<AssetToolbar
@@ -111,11 +133,7 @@ export function MobileEditorLayout({ preview }: { preview: ReactNode }) {
 
 			{sheet && (
 				<BottomSheet title={sheetTitle} onClose={() => setSheet(null)}>
-					{sheet.kind === "assets" ? (
-						<AssetsPanelView />
-					) : (
-						<PropertiesPanel />
-					)}
+					<SheetContent kind={sheet.kind} />
 				</BottomSheet>
 			)}
 		</div>
@@ -276,13 +294,32 @@ function AssetToolbar({
 	);
 }
 
+function SheetContent({ kind }: { kind: "assets" | ClipSheetKind }) {
+	switch (kind) {
+		case "assets":
+			return <AssetsPanelView />;
+		case "animation":
+			return <AnimationPanel />;
+		case "transition":
+			return <TransitionPanel />;
+		case "filters":
+			return <FilterPanel />;
+		default:
+			return <PropertiesPanel />;
+	}
+}
+
 function SelectionToolbar({
-	onEdit,
-	isEditOpen,
+	openSheet,
+	onOpen,
 }: {
-	onEdit: () => void;
-	isEditOpen: boolean;
+	openSheet: ClipSheetKind | null;
+	onOpen: (kind: ClipSheetKind) => void;
 }) {
+	const clip = useSelectedClip();
+	const canAnimate = clip ? supportsMotion(clip.element) : false;
+	const canFilter = clip ? supportsColorGrade(clip.element) : false;
+
 	return (
 		<ToolbarShell>
 			<ToolButton
@@ -294,9 +331,33 @@ function SelectionToolbar({
 			<ToolButton
 				label="Editar"
 				icon={SlidersHorizontalIcon}
-				isActive={isEditOpen}
-				onClick={onEdit}
+				isActive={openSheet === "properties"}
+				onClick={() => onOpen("properties")}
 			/>
+			{canAnimate && (
+				<ToolButton
+					label="Animação"
+					icon={StarsIcon}
+					isActive={openSheet === "animation"}
+					onClick={() => onOpen("animation")}
+				/>
+			)}
+			{canAnimate && (
+				<ToolButton
+					label="Transição"
+					icon={TransitionTopIcon}
+					isActive={openSheet === "transition"}
+					onClick={() => onOpen("transition")}
+				/>
+			)}
+			{canFilter && (
+				<ToolButton
+					label="Filtros"
+					icon={ColorsIcon}
+					isActive={openSheet === "filters"}
+					onClick={() => onOpen("filters")}
+				/>
+			)}
 			<ToolButton
 				label="Dividir"
 				icon={ScissorIcon}

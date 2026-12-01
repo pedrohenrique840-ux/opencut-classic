@@ -23,6 +23,7 @@ import {
 	timelineTimeToSnappedPixels,
 } from "@/timeline";
 import { getTrackHeight } from "./track-layout";
+import { readTransition, TRANSITION_LABELS } from "@/motion";
 import { getTimelineElementClassName, TIMELINE_TRACK_THEME } from "./theme";
 import {
 	ContextMenu,
@@ -604,6 +605,8 @@ function ElementInner({
 				</div>
 			</div>
 
+			<TransitionBadge element={visibleElement} />
+
 			{isSelected && (
 				<>
 					<ResizeHandle
@@ -620,6 +623,20 @@ function ElementInner({
 					/>
 				</>
 			)}
+		</div>
+	);
+}
+
+/** Marks the cut after a clip that has a transition, like mobile editors do. */
+function TransitionBadge({ element }: { element: TimelineElementType }) {
+	const transition = readTransition({ params: element.params });
+	if (!transition) return null;
+	return (
+		<div
+			title={TRANSITION_LABELS[transition.type]}
+			className="bg-background text-foreground pointer-events-none absolute top-1/2 -right-2.5 z-10 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm border text-[0.6rem] font-bold shadow-sm"
+		>
+			⇄
 		</div>
 	);
 }

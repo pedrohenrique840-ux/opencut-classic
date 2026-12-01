@@ -17,6 +17,8 @@ import {
 	readBlendModeFromParams,
 	readOpacityFromParams,
 } from "@/rendering";
+import { resolveTrackMotions } from "@/motion";
+import { readColorGrade } from "@/color-grade";
 
 const PREVIEW_MAX_IMAGE_SIZE = 2048;
 
@@ -45,8 +47,10 @@ function buildTrackNodes({
 
 	for (const track of tracks) {
 		const elements = getVisibleSortedElements({ track });
+		const motions = resolveTrackMotions({ elements });
 
 		for (const element of elements) {
+			const motion = motions.get(element.id);
 			if (element.type === "effect") {
 				nodes.push(
 					new EffectLayerNode({
@@ -82,6 +86,8 @@ function buildTrackNodes({
 							blendMode: readBlendModeFromParams({ params: element.params }),
 							effects: element.effects ?? [],
 							masks: element.masks ?? [],
+							motion,
+							colorGrade: readColorGrade({ params: element.params }),
 						}),
 					);
 				}
@@ -99,6 +105,8 @@ function buildTrackNodes({
 							blendMode: readBlendModeFromParams({ params: element.params }),
 							effects: element.effects ?? [],
 							masks: element.masks ?? [],
+							motion,
+							colorGrade: readColorGrade({ params: element.params }),
 							...(isPreview && {
 								maxSourceSize: PREVIEW_MAX_IMAGE_SIZE,
 							}),
@@ -118,6 +126,7 @@ function buildTrackNodes({
 						canvasHeight: canvasSize.height,
 						textBaseline: "middle",
 						effects: element.effects ?? [],
+						motion,
 					}),
 				);
 			}
@@ -137,6 +146,8 @@ function buildTrackNodes({
 						opacity: readOpacityFromParams({ params: element.params }),
 						blendMode: readBlendModeFromParams({ params: element.params }),
 						effects: element.effects ?? [],
+						motion,
+						colorGrade: readColorGrade({ params: element.params }),
 					}),
 				);
 			}
@@ -156,6 +167,7 @@ function buildTrackNodes({
 						blendMode: readBlendModeFromParams({ params: element.params }),
 						effects: element.effects ?? [],
 						masks: element.masks ?? [],
+						motion,
 					}),
 				);
 			}

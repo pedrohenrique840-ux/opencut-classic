@@ -4,6 +4,7 @@ import type { EffectPass } from "@/effects/types";
 import type { BlendMode, Transform } from "@/rendering";
 import { drawMeasuredTextLayout } from "@/text/primitives";
 import type { MeasuredTextElement } from "@/text/measure-element";
+import type { ClipMotion } from "@/motion";
 
 export type TextNodeParams = TextElement & {
 	transform: Transform;
@@ -12,6 +13,7 @@ export type TextNodeParams = TextElement & {
 	canvasCenter: { x: number; y: number };
 	canvasHeight: number;
 	textBaseline?: CanvasTextBaseline;
+	motion?: ClipMotion;
 };
 
 export interface ResolvedTextNodeState {

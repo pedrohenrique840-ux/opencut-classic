@@ -28,6 +28,16 @@ import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { OcShapesIcon } from "@/components/icons";
+import {
+	AnimationPanel,
+	FilterPanel,
+	TransitionPanel,
+} from "@/components/editor/mobile/clip-style-panels";
+import {
+	ColorsIcon as ColorTabIcon,
+	StarsIcon as AnimationTabIcon,
+	TransitionTopIcon as TransitionTabIcon,
+} from "@hugeicons/core-free-icons";
 
 const TRANSFORM_PARAM_KEYS = [
 	"transform.positionX",
@@ -176,6 +186,46 @@ function buildClipEffectsTab({
 	};
 }
 
+/* Animation, transition and color tabs edit the selected clip directly. */
+function buildAnimationTab(): PropertiesTabDef {
+	return {
+		id: "animation",
+		label: "Animation",
+		icon: <HugeiconsIcon icon={AnimationTabIcon} size={16} />,
+		content: () => (
+			<div className="h-full pt-3">
+				<AnimationPanel />
+			</div>
+		),
+	};
+}
+
+function buildTransitionTab(): PropertiesTabDef {
+	return {
+		id: "transition",
+		label: "Transition",
+		icon: <HugeiconsIcon icon={TransitionTabIcon} size={16} />,
+		content: () => (
+			<div className="h-full pt-3">
+				<TransitionPanel />
+			</div>
+		),
+	};
+}
+
+function buildColorTab(): PropertiesTabDef {
+	return {
+		id: "color",
+		label: "Color",
+		icon: <HugeiconsIcon icon={ColorTabIcon} size={16} />,
+		content: () => (
+			<div className="h-full pt-3">
+				<FilterPanel />
+			</div>
+		),
+	};
+}
+
 function buildTextTab({ element }: { element: TextElement }): PropertiesTabDef {
 	return {
 		id: "text",
@@ -231,6 +281,7 @@ function getTextConfig({
 			buildTextTab({ element }),
 			buildTransformTab({ element }),
 			buildBlendingTab({ element }),
+			buildAnimationTab(),
 		],
 	};
 }
@@ -252,6 +303,9 @@ function getVideoConfig({
 			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
+			buildColorTab(),
+			buildAnimationTab(),
+			buildTransitionTab(),
 		],
 	};
 }
@@ -268,6 +322,9 @@ function getImageConfig({
 			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
+			buildColorTab(),
+			buildAnimationTab(),
+			buildTransitionTab(),
 		],
 	};
 }
@@ -283,6 +340,8 @@ function getStickerConfig({
 			buildTransformTab({ element }),
 			buildBlendingTab({ element }),
 			buildClipEffectsTab({ element }),
+			buildColorTab(),
+			buildAnimationTab(),
 		],
 	};
 }
@@ -300,6 +359,7 @@ function getGraphicConfig({
 			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
+			buildAnimationTab(),
 		],
 	};
 }

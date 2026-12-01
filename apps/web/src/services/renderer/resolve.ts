@@ -20,6 +20,9 @@ import {
 import { resolveColorAtTime, resolveOpacityAtTime } from "@/animation/values";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { videoCache } from "@/services/video-cache/service";
+import { type ClipMotion, computeMotionModifiers } from "@/motion";
+import { applyColorGrade } from "@/color-grade";
+import type { Transform } from "@/rendering";
 import type { CanvasRenderer } from "./canvas-renderer";
 import type { AnyBaseNode } from "./nodes/base-node";
 import {
@@ -128,6 +131,74 @@ function resolveEffectPassGroups({
 		});
 }
 
+/** Strongest blur a "blur" animation reaches, in px at 1920 wide. */
+const MOTION_MAX_BLUR_SIGMA = 24;
+
+function ticksToSeconds(ticks: number): number {
+	return mediaTimeToSeconds({ time: roundMediaTime({ time: ticks }) });
+}
+
+/** Applies in/out animations and transitions on top of the keyframed state. */
+function applyMotion({
+	motion,
+	clipTime,
+	duration,
+	transform,
+	opacity,
+	effectPasses,
+	context,
+	effectWidth,
+	effectHeight,
+}: {
+	motion: ClipMotion | undefined;
+	clipTime: number;
+	duration: number;
+	transform: Transform;
+	opacity: number;
+	effectPasses: EffectPass[][];
+	context: ResolveContext;
+	effectWidth: number;
+	effectHeight: number;
+}): { transform: Transform; opacity: number; effectPasses: EffectPass[][] } {
+	if (!motion || (!motion.in && !motion.out)) {
+		return { transform, opacity, effectPasses };
+	}
+
+	const modifiers = computeMotionModifiers({
+		motion,
+		clipSeconds: ticksToSeconds(clipTime),
+		durationSeconds: ticksToSeconds(duration),
+		canvasWidth: context.renderer.width,
+		canvasHeight: context.renderer.height,
+	});
+
+	const blurPasses =
+		modifiers.blur > 0.001
+			? buildGaussianBlurPasses({
+					sigmaX:
+						modifiers.blur * MOTION_MAX_BLUR_SIGMA * (effectWidth / 1920),
+					sigmaY:
+						modifiers.blur * MOTION_MAX_BLUR_SIGMA * (effectHeight / 1080),
+				})
+			: [];
+
+	return {
+		transform: {
+			...transform,
+			scaleX: transform.scaleX * modifiers.scale,
+			scaleY: transform.scaleY * modifiers.scale,
+			position: {
+				x: transform.position.x + modifiers.offsetX,
+				y: transform.position.y + modifiers.offsetY,
+			},
+			rotate: transform.rotate + modifiers.rotate,
+		},
+		opacity: opacity * modifiers.opacity,
+		effectPasses:
+			blurPasses.length > 0 ? [...effectPasses, blurPasses] : effectPasses,
+	};
+}
+
 function resolveVisualState({
 	params,
 	context,
@@ -170,8 +241,10 @@ function resolveVisualState({
 		Math.abs(sourceHeight * containScale * transform.scaleY),
 	);
 
-	return {
-		localTime,
+	const moved = applyMotion({
+		motion: params.motion,
+		clipTime,
+		duration: params.duration,
 		transform,
 		opacity,
 		effectPasses: resolveEffectPassGroups({
@@ -181,6 +254,14 @@ function resolveVisualState({
 			width: effectWidth,
 			height: effectHeight,
 		}),
+		context,
+		effectWidth,
+		effectHeight,
+	});
+
+	return {
+		localTime,
+		...moved,
 	};
 }
 
@@ -223,7 +304,14 @@ async function resolveVideoNode({
 
 	return {
 		...visualState,
-		source: frame.canvas,
+		source: applyColorGrade({
+			owner: node,
+			source: frame.canvas,
+			width: frame.canvas.width,
+			height: frame.canvas.height,
+			frameKey: sourceTimeTicks,
+			grade: node.params.colorGrade,
+		}),
 		sourceWidth: frame.canvas.width,
 		sourceHeight: frame.canvas.height,
 	};
@@ -252,7 +340,14 @@ async function resolveImageNode({
 
 	return {
 		...visualState,
-		source: source.source,
+		source: applyColorGrade({
+			owner: node,
+			source: source.source,
+			width: source.width,
+			height: source.height,
+			frameKey: "image",
+			grade: node.params.colorGrade,
+		}),
 		sourceWidth: source.width,
 		sourceHeight: source.height,
 	};
@@ -280,7 +375,14 @@ async function resolveStickerNode({
 
 	return {
 		...visualState,
-		source: source.source,
+		source: applyColorGrade({
+			owner: node,
+			source: source.source,
+			width: sourceWidth,
+			height: sourceHeight,
+			frameKey: "sticker",
+			grade: node.params.colorGrade,
+		}),
 		sourceWidth,
 		sourceHeight,
 	};
@@ -332,8 +434,10 @@ function resolveTextNode({
 		elementDuration: node.params.duration,
 	});
 	const background = buildTextBackgroundFromElement({ element: node.params });
-
-	return {
+	const moved = applyMotion({
+		motion: node.params.motion,
+		clipTime: context.time - node.params.startTime,
+		duration: node.params.duration,
 		transform: resolveTransformAtTime({
 			baseTransform: node.params.transform,
 			animations: node.params.animations,
@@ -344,6 +448,21 @@ function resolveTextNode({
 			animations: node.params.animations,
 			localTime,
 		}),
+		effectPasses: resolveEffectPassGroups({
+			effects: node.params.effects,
+			animations: node.params.animations,
+			localTime,
+			width: context.renderer.width,
+			height: context.renderer.height,
+		}),
+		context,
+		effectWidth: context.renderer.width,
+		effectHeight: context.renderer.height,
+	});
+
+	return {
+		transform: moved.transform,
+		opacity: moved.opacity,
 		textColor: resolveColorAtTime({
 			baseColor:
 				typeof node.params.params.color === "string"
@@ -359,13 +478,7 @@ function resolveTextNode({
 			propertyPath: "background.color",
 			localTime,
 		}),
-		effectPasses: resolveEffectPassGroups({
-			effects: node.params.effects,
-			animations: node.params.animations,
-			localTime,
-			width: context.renderer.width,
-			height: context.renderer.height,
-		}),
+		effectPasses: moved.effectPasses,
 		measuredText: measureTextElement({
 			element: node.params,
 			canvasHeight: node.params.canvasHeight,

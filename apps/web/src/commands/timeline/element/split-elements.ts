@@ -5,6 +5,7 @@ import {
 } from "@/commands/base-command";
 import type { SceneTracks, TimelineElement } from "@/timeline";
 import { generateUUID } from "@/utils/id";
+import { splitMotionParams } from "@/motion";
 import { EditorCore } from "@/core";
 import { isRetimableElement } from "@/timeline";
 import { splitAnimationsAtTime } from "@/animation";
@@ -170,6 +171,10 @@ export class SplitElementsCommand extends Command {
 							trimEnd: leftTrimEnd,
 							name: `${element.name} (left)`,
 							animations: leftAnimations,
+							params: splitMotionParams({
+								params: element.params,
+								side: "left",
+							}),
 							...(retimeRef !== undefined ? { retime: retimeRef } : {}),
 						},
 						{
@@ -180,6 +185,10 @@ export class SplitElementsCommand extends Command {
 							trimStart: rightTrimStart,
 							name: `${element.name} (right)`,
 							animations: rightAnimations,
+							params: splitMotionParams({
+								params: element.params,
+								side: "right",
+							}),
 							...(retimeRef !== undefined ? { retime: retimeRef } : {}),
 						},
 					];
