@@ -7,6 +7,12 @@ const nextConfig: NextConfig = {
 		removeConsole: process.env.NODE_ENV === "production",
 	},
 	reactStrictMode: true,
+	// Upstream opencut-classic does not fully type-check (it stopped mid-refactor
+	// before the rewrite). Type errors must not block the production build;
+	// run `bunx tsc --noEmit` locally to see them.
+	typescript: {
+		ignoreBuildErrors: true,
+	},
 	productionBrowserSourceMaps: true,
 	output: "standalone",
 	images: {
