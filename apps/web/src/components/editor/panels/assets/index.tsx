@@ -12,6 +12,19 @@ import { TextView } from "@/text/components/assets-view";
 import { EffectsView } from "@/effects/components/assets-view";
 
 export function AssetsPanel() {
+	return (
+		<div className="panel bg-background flex h-full rounded-sm border overflow-hidden">
+			<TabBar />
+			<Separator orientation="vertical" />
+			<div className="flex-1 overflow-hidden">
+				<AssetsPanelView />
+			</div>
+		</div>
+	);
+}
+
+/** The content of the active assets tab, without the vertical tab bar. */
+export function AssetsPanelView() {
 	const { activeTab } = useAssetsPanelStore();
 
 	const viewMap: Record<Tab, React.ReactNode> = {
@@ -34,11 +47,5 @@ export function AssetsPanel() {
 		settings: <SettingsView />,
 	};
 
-	return (
-		<div className="panel bg-background flex h-full rounded-sm border overflow-hidden">
-			<TabBar />
-			<Separator orientation="vertical" />
-			<div className="flex-1 overflow-hidden">{viewMap[activeTab]}</div>
-		</div>
-	);
+	return viewMap[activeTab];
 }

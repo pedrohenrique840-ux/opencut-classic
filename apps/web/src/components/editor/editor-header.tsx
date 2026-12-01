@@ -29,15 +29,19 @@ import { cn } from "@/utils/ui";
 
 export function EditorHeader() {
 	return (
-		<header className="bg-background flex h-[3.4rem] items-center justify-between px-3 pt-0.5">
-			<div className="flex items-center gap-1">
+		<header className="bg-background flex h-[3.4rem] max-lg:h-12 items-center justify-between gap-2 px-3 max-lg:px-2 pt-0.5">
+			<div className="flex min-w-0 items-center gap-1">
 				<ProjectDropdown />
 				<EditableProjectName />
 			</div>
-			<nav className="flex items-center gap-2">
-				<FeedbackPopover />
+			<nav className="flex shrink-0 items-center gap-2">
+				<div className="max-lg:hidden">
+					<FeedbackPopover />
+				</div>
 				<ExportButton />
-				<ThemeToggle />
+				<div className="max-lg:hidden">
+					<ThemeToggle />
+				</div>
 			</nav>
 		</header>
 	);
@@ -111,7 +115,7 @@ function ProjectDropdown() {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon" className="p-1 rounded-sm size-8">
+					<Button variant="ghost" size="icon" className="p-1 rounded-sm size-8 pointer-coarse:size-11">
 						<Image
 							src={DEFAULT_LOGO_URL}
 							alt="Project thumbnail"
@@ -240,7 +244,7 @@ function EditableProjectName() {
 			onKeyDown={handleKeyDown}
 			style={{ fieldSizing: "content" }}
 			className={cn(
-				"text-[0.9rem] h-8 px-2 py-1 rounded-sm bg-transparent outline-none cursor-pointer hover:bg-accent hover:text-accent-foreground",
+				"text-[0.9rem] h-8 max-w-[45vw] truncate px-2 py-1 rounded-sm bg-transparent outline-none cursor-pointer hover:bg-accent hover:text-accent-foreground",
 				isEditing && "ring-1 ring-ring cursor-text hover:bg-transparent",
 			)}
 		/>

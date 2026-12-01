@@ -341,7 +341,10 @@ function PreviewCanvas({
 						/>
 					</ContextMenu>
 				</div>
-				<PreviewToolbar onToggleFullscreen={onToggleFullscreen} />
+				{/* Phones use the mobile editor's playback bar instead. */}
+				<div className="max-lg:hidden">
+					<PreviewToolbar onToggleFullscreen={onToggleFullscreen} />
+				</div>
 			</div>
 		</PreviewViewportProvider>
 	);

@@ -16,7 +16,8 @@ import { Onboarding } from "@/components/editor/onboarding";
 import { MigrationDialog } from "@/project/components/migration-dialog";
 import { usePanelStore } from "@/editor/panel-store";
 import { usePasteMedia } from "@/media/use-paste-media";
-import { MobileGate } from "@/components/editor/mobile-gate";
+import { MobileEditorLayout } from "@/components/editor/mobile/mobile-editor-layout";
+import { useIsMobileEditor } from "@/components/editor/mobile/use-is-mobile-editor";
 import { useMemo, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
@@ -40,20 +41,18 @@ export default function Editor() {
 	const projectId = params.project_id as string;
 
 	return (
-		<MobileGate>
-			<EditorProvider projectId={projectId}>
-				<div className="bg-background flex h-screen w-screen flex-col overflow-hidden">
-					<DegradedRendererBanner />
-					<EditorHeader />
-					<div className="min-h-0 min-w-0 flex-1">
-						<EditorLayout />
-					</div>
-					<Onboarding />
-					<MigrationDialog />
-					<ChangelogNotification />
+		<EditorProvider projectId={projectId}>
+			<div className="bg-background flex h-dvh w-screen flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
+				<DegradedRendererBanner />
+				<EditorHeader />
+				<div className="min-h-0 min-w-0 flex-1">
+					<EditorLayout />
 				</div>
-			</EditorProvider>
-		</MobileGate>
+				<Onboarding />
+				<MigrationDialog />
+				<ChangelogNotification />
+			</div>
+		</EditorProvider>
 	);
 }
 
@@ -80,7 +79,21 @@ function DegradedRendererBanner() {
 
 function EditorLayout() {
 	usePasteMedia();
-	const { panels, setPanel } = usePanelStore();
+	const isMobile = useIsMobileEditor();
+	const previewProps = usePreviewOverlayProps();
+
+	if (isMobile === null) return null;
+
+	const preview = <PreviewPanel {...previewProps} />;
+
+	if (isMobile) {
+		return <MobileEditorLayout preview={preview} />;
+	}
+
+	return <DesktopEditorLayout preview={preview} />;
+}
+
+function usePreviewOverlayProps() {
 	const activeScene = useEditor((editor) =>
 		editor.scenes.getActiveSceneOrNull(),
 	);
@@ -124,6 +137,16 @@ function EditorLayout() {
 			),
 		[overlaySource.definitions, overlays],
 	);
+
+	return {
+		overlayControls,
+		overlayInstances: overlaySource.instances,
+		onOverlayVisibilityChange: setOverlayVisibility,
+	};
+}
+
+function DesktopEditorLayout({ preview }: { preview: React.ReactNode }) {
+	const { panels, setPanel } = usePanelStore();
 
 	return (
 		<ResizablePanelGroup
@@ -174,11 +197,7 @@ function EditorLayout() {
 						minSize={30}
 						className="min-h-0 min-w-0 flex-1"
 					>
-						<PreviewPanel
-							overlayControls={overlayControls}
-							overlayInstances={overlaySource.instances}
-							onOverlayVisibilityChange={setOverlayVisibility}
-						/>
+						{preview}
 					</ResizablePanel>
 
 					<ResizableHandle withHandle />

@@ -13,6 +13,7 @@ import {
 import { useEditor } from "@/editor/use-editor";
 import type { TimelineDragData } from "@/timeline/drag";
 import { cn } from "@/utils/ui";
+import { toast } from "sonner";
 import type { MediaTime } from "@/wasm";
 
 export interface DraggableItemProps {
@@ -53,6 +54,15 @@ export function DraggableItem({
 
 	const handleAddToTimeline = () => {
 		onAddToTimeline?.({ currentTime: editor.playback.getCurrentTime() });
+	};
+
+	// Touch screens have no hover and no practical drag-and-drop into the
+	// timeline, so a tap on the item adds it at the playhead.
+	const handleTapToAdd = () => {
+		if (!onAddToTimeline) return;
+		if (!window.matchMedia("(pointer: coarse)").matches) return;
+		handleAddToTimeline();
+		toast.success("Adicionado à timeline", { duration: 1200 });
 	};
 
 	const emptyImg = new window.Image();
@@ -115,11 +125,12 @@ export function DraggableItem({
 							draggable={isDraggable}
 							onDragStart={isDraggable ? handleDragStart : undefined}
 							onDragEnd={isDraggable ? handleDragEnd : undefined}
+							onClick={handleTapToAdd}
 						>
 							{preview}
 							{!isDragging && (
 								<PlusButton
-									className="opacity-0 group-hover:opacity-100"
+									className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100"
 									onClick={handleAddToTimeline}
 								/>
 							)}
@@ -147,10 +158,11 @@ export function DraggableItem({
 					<button
 						type="button"
 						className={cn(
-							"flex h-8 w-full cursor-default items-center gap-3 px-1 outline-none",
+							"flex h-8 pointer-coarse:h-12 w-full cursor-default items-center gap-3 px-1 outline-none",
 							isDraggable && "[&::-webkit-drag-ghost]:opacity-0",
 							className,
 						)}
+						onClick={handleTapToAdd}
 						draggable={isDraggable}
 						onDragStart={isDraggable ? handleDragStart : undefined}
 						onDragEnd={isDraggable ? handleDragEnd : undefined}
@@ -212,7 +224,7 @@ function PlusButton({
 		<Button
 			size="icon"
 			className={cn(
-				"bg-background hover:bg-background text-foreground absolute right-2 bottom-2 size-5",
+				"bg-background hover:bg-background text-foreground absolute right-2 bottom-2 size-5 pointer-coarse:size-8 pointer-coarse:right-1.5 pointer-coarse:bottom-1.5 pointer-coarse:rounded-full pointer-coarse:shadow-md",
 				className,
 			)}
 			onClick={(e) => {

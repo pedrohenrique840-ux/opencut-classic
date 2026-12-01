@@ -145,6 +145,28 @@
   }
 }
 
+/* Touch devices (phones, tablets, the Android app's WebView) */
+@media (pointer: coarse) {
+  html {
+    /* No grey flash on every tap */
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    /* No pull-to-refresh or rubber-banding while editing */
+    overscroll-behavior: none;
+    -webkit-touch-callout: none;
+  }
+  button,
+  a,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"] {
+    /* Disables double-tap-to-zoom, removing the tap delay */
+    touch-action: manipulation;
+  }
+}
+
 @theme inline {
   /* Responsive breakpoints */
   --breakpoint-xs: 30rem;

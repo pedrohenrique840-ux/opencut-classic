@@ -83,6 +83,7 @@ import { useTimelineStore } from "@/timeline/timeline-store";
 import { useEditor } from "@/editor/use-editor";
 import { useScrollPosition } from "@/timeline/hooks/use-scroll-position";
 import { useTimelinePlayhead } from "@/timeline/hooks/use-timeline-playhead";
+import { useTimelineTouch } from "@/timeline/hooks/use-timeline-touch";
 import { DragLine } from "./drag-line";
 import { invokeAction } from "@/actions";
 import { resolveTimelineElementIntersections } from "./selection-hit-testing";
@@ -183,6 +184,12 @@ export function Timeline() {
 			tracksScrollRef,
 			rulerScrollRef,
 		});
+	useTimelineTouch({
+		containerRef: timelineRef,
+		scrollRef: tracksScrollRef,
+		zoomLevel,
+		setZoomLevel: (zoom) => setZoomLevel(zoom),
+	});
 	const { isResizing, handleResizeStart } = useTimelineResize({
 		zoomLevel,
 		onSnapPointChange: handleSnapPointChange,
@@ -436,13 +443,22 @@ export function Timeline() {
 			{...dragProps}
 			aria-label="Timeline"
 		>
-			<TimelineToolbar
-				zoomLevel={zoomLevel}
-				minZoom={minZoomLevel}
-				setZoomLevel={({ zoom }) => setZoomLevel(zoom)}
-			/>
+			{/* On phones the mobile editor's bottom bar replaces this toolbar. */}
+			<div className="max-lg:hidden">
+				<TimelineToolbar
+					zoomLevel={zoomLevel}
+					minZoom={minZoomLevel}
+					setZoomLevel={({ zoom }) => setZoomLevel(zoom)}
+				/>
+			</div>
 
-			<div className="relative flex flex-1 overflow-hidden" ref={timelineRef}>
+			<div
+				className="relative flex flex-1 overflow-hidden select-none"
+				ref={timelineRef}
+				// Gestures are handled by useTimelineTouch. Kept inline rather than
+				// `touch-none` because that class marks children the hook ignores.
+				style={{ touchAction: "none" }}
+			>
 				<TrackLabelsPanel
 					trackLabelsRef={trackLabelsRef}
 					trackLabelsScrollRef={trackLabelsScrollRef}
