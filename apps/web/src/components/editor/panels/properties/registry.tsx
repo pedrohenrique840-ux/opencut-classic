@@ -38,6 +38,7 @@ import {
 	ColorsIcon as ColorTabIcon,
 	StarsIcon as AnimationTabIcon,
 	TransitionTopIcon as TransitionTabIcon,
+	Video01Icon as VideoFxTabIcon,
 } from "@hugeicons/core-free-icons";
 
 const TRANSFORM_PARAM_KEYS = [
@@ -217,8 +218,8 @@ function buildTransitionTab(): PropertiesTabDef {
 function buildVideoFxTab(): PropertiesTabDef {
 	return {
 		id: "video-fx",
-		label: "FX",
-		icon: <HugeiconsIcon icon={MagicWand05Icon} size={16} />,
+		label: "Video effects",
+		icon: <HugeiconsIcon icon={VideoFxTabIcon} size={16} />,
 		content: () => (
 			<div className="h-full pt-3">
 				<EffectsPanel />
