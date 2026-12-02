@@ -25,7 +25,9 @@ import {
 	ViewOffSlashIcon,
 	VolumeOffIcon,
 } from "@hugeicons/core-free-icons";
+import { toast } from "sonner";
 import { invokeAction } from "@/actions";
+import type { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
 import { Timeline } from "@/timeline/components";
 import { type MediaTime, mediaTimeToSeconds } from "@/wasm";
@@ -89,7 +91,32 @@ const ASSET_TOOLS: { tab: Tab; label: string; icon: IconSvgElement }[] = [
  * Asset libraries and clip properties open as a bottom sheet that leaves the
  * preview visible, so changes can be seen while they are made.
  */
+/**
+ * The clip a tool should act on when nothing is selected: the topmost video,
+ * image or sticker under the playhead, else the first one in the project.
+ */
+function findClipForEffects(
+	editor: EditorCore,
+): { trackId: string; elementId: string } | null {
+	const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+	if (!tracks) return null;
+	const time = editor.playback.getCurrentTime();
+	const ordered = [...tracks.overlay, tracks.main];
+	let fallback: { trackId: string; elementId: string } | null = null;
+	for (const track of ordered) {
+		for (const element of track.elements) {
+			if (!supportsColorGrade(element)) continue;
+			const ref = { trackId: track.id, elementId: element.id };
+			fallback ??= ref;
+			const end = element.startTime + element.duration;
+			if (element.startTime <= time && time < end) return ref;
+		}
+	}
+	return fallback;
+}
+
 export function MobileEditorLayout({ preview }: { preview: ReactNode }) {
+	const editor = useEditor();
 	const [sheet, setSheet] = useState<OpenSheet>(null);
 	const setActiveTab = useAssetsPanelStore((s) => s.setActiveTab);
 	const selectedCount = useEditor(
@@ -103,6 +130,17 @@ export function MobileEditorLayout({ preview }: { preview: ReactNode }) {
 	}, [hasSelection, sheet]);
 
 	const openAssets = (tab: Tab) => {
+		// Like CapCut: "Efeitos" applies video effects to the clip at the playhead.
+		if (tab === "effects") {
+			const clip = findClipForEffects(editor);
+			if (!clip) {
+				toast("Adicione um vídeo ou imagem primeiro", { duration: 2000 });
+				return;
+			}
+			editor.selection.setSelectedElements({ elements: [clip] });
+			setSheet({ kind: "effects" });
+			return;
+		}
 		setActiveTab(tab);
 		setSheet({ kind: "assets", tab });
 	};
