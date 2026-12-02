@@ -18,8 +18,8 @@ import {
 	getNextTouchingElement,
 	MAX_MOTION_DURATION,
 	MIN_MOTION_DURATION,
+	MOTION_CATEGORIES,
 	MOTION_PARAM_KEYS,
-	MOTION_PRESET_IDS,
 	MOTION_PRESET_LABELS,
 	type ClipMotion,
 	computeMotionModifiers,
@@ -172,7 +172,9 @@ function Segmented<T extends string>({
 
 function TileGrid({ children }: { children: ReactNode }) {
 	return (
-		<div className="grid grid-cols-4 gap-2 px-4 sm:grid-cols-6">{children}</div>
+		<div className="grid grid-cols-4 gap-x-3 gap-y-4 px-4 pt-1 sm:grid-cols-6">
+			{children}
+		</div>
 	);
 }
 
@@ -191,12 +193,14 @@ function Tile({
 		<button
 			type="button"
 			onClick={onClick}
-			className="flex flex-col items-center gap-1.5 text-[0.7rem]"
+			className="flex min-w-0 flex-col items-center gap-1.5 text-[0.72rem]"
 		>
 			<div
 				className={cn(
-					"bg-accent relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg ring-2 transition-shadow",
-					isActive ? "ring-primary" : "ring-transparent",
+					"relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-neutral-800 transition-shadow",
+					isActive
+						? "ring-2 ring-white ring-offset-2 ring-offset-background"
+						: "ring-0",
 				)}
 			>
 				{children}
@@ -204,12 +208,77 @@ function Tile({
 			<span
 				className={cn(
 					"w-full truncate text-center leading-tight",
-					isActive ? "text-primary font-medium" : "text-foreground",
+					isActive ? "text-foreground font-medium" : "text-muted-foreground",
 				)}
 			>
 				{label}
 			</span>
 		</button>
+	);
+}
+
+/** CapCut-style underlined tabs (Entrada / Saída / Combinação). */
+function UnderlineTabs<T extends string>({
+	value,
+	options,
+	onChange,
+}: {
+	value: T;
+	options: { value: T; label: string }[];
+	onChange: (value: T) => void;
+}) {
+	return (
+		<div className="flex shrink-0 items-end gap-6 border-b px-4">
+			{options.map((option) => (
+				<button
+					key={option.value}
+					type="button"
+					onClick={() => onChange(option.value)}
+					className={cn(
+						"relative pb-2.5 text-base transition-colors",
+						value === option.value
+							? "text-foreground font-semibold"
+							: "text-muted-foreground",
+					)}
+				>
+					{option.label}
+					{value === option.value && (
+						<span className="bg-primary absolute inset-x-1/4 bottom-0 h-[3px] rounded-full" />
+					)}
+				</button>
+			))}
+		</div>
+	);
+}
+
+/** CapCut-style category row: plain words, the active one bold and white. */
+function CategoryRow<T extends string>({
+	value,
+	options,
+	onChange,
+}: {
+	value: T;
+	options: { value: T; label: string }[];
+	onChange: (value: T) => void;
+}) {
+	return (
+		<div className="scrollbar-hidden flex shrink-0 gap-5 overflow-x-auto px-4">
+			{options.map((option) => (
+				<button
+					key={option.value}
+					type="button"
+					onClick={() => onChange(option.value)}
+					className={cn(
+						"shrink-0 py-1 text-[0.95rem] whitespace-nowrap transition-colors",
+						value === option.value
+							? "text-foreground font-semibold"
+							: "text-muted-foreground",
+					)}
+				>
+					{option.label}
+				</button>
+			))}
+		</div>
 	);
 }
 
@@ -312,25 +381,74 @@ const PREVIEW_SIZE = 64;
 const PREVIEW_CYCLE = 2;
 const PREVIEW_PHASE = 0.8;
 
-/** Tile preview that plays the real motion math on a small box. */
+let samplePhotoUrl: string | null = null;
+
+/** The sample photo shown in tiles, rendered once from the effect thumb scene. */
+function getSamplePhotoUrl(): string | null {
+	if (samplePhotoUrl) return samplePhotoUrl;
+	if (typeof document === "undefined") return null;
+	const source = getThumbSource();
+	if (!source) return null;
+	const canvas = document.createElement("canvas");
+	canvas.width = source.width;
+	canvas.height = source.height;
+	canvas.getContext("2d")?.drawImage(source, 0, 0);
+	samplePhotoUrl = canvas.toDataURL("image/jpeg", 0.85);
+	return samplePhotoUrl;
+}
+
+function maskStyle(
+	mask: { shape: string; visible: number } | null,
+): Partial<CSSStyleDeclaration> {
+	if (!mask) return { clipPath: "", maskImage: "", webkitMaskImage: "" };
+	const v = Math.max(0, Math.min(1, mask.visible));
+	const hidden = (1 - v) * 100;
+	const r = v * 100;
+	const clip: Record<string, string> = {
+		"wipe-right": `inset(0 ${hidden}% 0 0)`,
+		"wipe-left": `inset(0 0 0 ${hidden}%)`,
+		"wipe-down": `inset(0 0 ${hidden}% 0)`,
+		"wipe-up": `inset(${hidden}% 0 0 0)`,
+		iris: `circle(${v * 71}% at 50% 50%)`,
+		diamond: `polygon(50% ${50 - r}%, ${50 + r}% 50%, 50% ${50 + r}%, ${50 - r}% 50%)`,
+		open: `inset(0 ${hidden / 2}% 0 ${hidden / 2}%)`,
+	};
+	if (mask.shape === "blinds") {
+		const band = 12.5 * v;
+		const gradient = `repeating-linear-gradient(to bottom, #000 0, #000 ${band}%, transparent ${band}%, transparent 12.5%)`;
+		return { clipPath: "", maskImage: gradient, webkitMaskImage: gradient };
+	}
+	return { clipPath: clip[mask.shape] ?? "", maskImage: "", webkitMaskImage: "" };
+}
+
+/**
+ * Tile preview: a photo moved by the real motion math (the same function the
+ * renderer uses), like CapCut's animation thumbnails. Only the selected tile
+ * plays, so a long grid stays smooth.
+ */
 function MotionPreview({
 	motion,
 	isOut,
+	animate = true,
 }: {
 	motion: ClipMotion | null;
 	isOut?: boolean;
+	animate?: boolean;
 }) {
-	const boxRef = useRef<HTMLDivElement>(null);
+	const imageRef = useRef<HTMLImageElement>(null);
+	const photo = getSamplePhotoUrl();
 
 	usePreviewTick(
-		motion
+		motion && animate
 			? (seconds) => {
-					const box = boxRef.current;
-					if (!box) return;
+					const image = imageRef.current;
+					if (!image) return;
 					const isLoop = !!motion.loop;
 					const t = isLoop ? seconds : seconds % PREVIEW_CYCLE;
 					// Out-animations play at the end of a short fake clip.
-					const clipSeconds = isOut ? t + (2 * PREVIEW_PHASE - PREVIEW_CYCLE) : t;
+					const clipSeconds = isOut
+						? t + (2 * PREVIEW_PHASE - PREVIEW_CYCLE)
+						: t;
 					const m = computeMotionModifiers({
 						motion,
 						clipSeconds: isLoop ? t : Math.max(0, clipSeconds),
@@ -339,23 +457,36 @@ function MotionPreview({
 						canvasHeight: PREVIEW_SIZE,
 					});
 					const hiddenAfterOut = isOut && clipSeconds > 2 * PREVIEW_PHASE;
-					box.style.opacity = hiddenAfterOut ? "0" : String(m.opacity);
-					box.style.transform = `translate(${m.offsetX}px, ${m.offsetY}px) rotate(${m.rotate}deg) scale(${m.scale * m.stretchX}, ${m.scale * m.stretchY})`;
-					box.style.filter = `blur(${(m.blur + m.pixelate) * 4}px) brightness(${1 + m.flash * 2.5})`;
+					image.style.opacity = hiddenAfterOut ? "0" : String(m.opacity);
+					image.style.transform = `translate(${m.offsetX}px, ${m.offsetY}px) rotate(${m.rotate}deg) scale(${m.scale * m.stretchX}, ${m.scale * m.stretchY})`;
+					image.style.filter = `blur(${(m.blur + m.pixelate) * 3}px) brightness(${1 + m.flash * 2.5})${m.glitch > 0.05 ? " hue-rotate(90deg) saturate(3)" : ""}`;
+					Object.assign(image.style, maskStyle(m.mask));
 				}
 			: null,
 	);
 
+	// Reset to the still photo when the tile stops playing.
+	useEffect(() => {
+		const image = imageRef.current;
+		if (animate || !image) return;
+		image.style.opacity = "1";
+		image.style.transform = "";
+		image.style.filter = "";
+		Object.assign(image.style, maskStyle(null));
+	}, [animate]);
+
 	if (!motion) {
-		return <span className="text-muted-foreground text-xl">⊘</span>;
+		return <span className="text-muted-foreground text-2xl">⊘</span>;
 	}
+	if (!photo) return null;
 	return (
-		<div
-			ref={boxRef}
-			className="size-2/5 rounded-md"
-			style={{
-				background: "linear-gradient(135deg, #f4a261, #e76f51 45%, #2a9d8f)",
-			}}
+		// eslint-disable-next-line @next/next/no-img-element -- generated data URL
+		<img
+			ref={imageRef}
+			src={photo}
+			alt=""
+			draggable={false}
+			className="size-full object-cover"
 		/>
 	);
 }
@@ -377,18 +508,20 @@ function phaseMotion({
 /* -------------------------------------------------------------------------- */
 
 type AnimationPhase = "in" | "out" | "loop";
+type MotionCategoryId = (typeof MOTION_CATEGORIES)[number]["id"];
 
 export function AnimationPanel() {
 	const clip = useSelectedClip();
 	const [phase, setPhase] = useState<AnimationPhase>("in");
+	const [category, setCategory] = useState<MotionCategoryId>("trending");
 
 	if (!clip || !supportsMotion(clip.element)) {
 		return <EmptyState>Selecione um clipe, texto ou sticker.</EmptyState>;
 	}
 
 	return (
-		<div className="flex h-full flex-col gap-4 overflow-y-auto pb-4">
-			<Segmented
+		<div className="flex h-full flex-col gap-3">
+			<UnderlineTabs
 				value={phase}
 				onChange={setPhase}
 				options={[
@@ -404,6 +537,8 @@ export function AnimationPanel() {
 					key={`${clip.element.id}-${phase}`}
 					clip={clip}
 					phase={phase}
+					category={category}
+					onCategoryChange={setCategory}
 				/>
 			)}
 		</div>
@@ -413,9 +548,13 @@ export function AnimationPanel() {
 function PhaseAnimationContent({
 	clip,
 	phase,
+	category,
+	onCategoryChange,
 }: {
 	clip: SelectedClip;
 	phase: "in" | "out";
+	category: MotionCategoryId;
+	onCategoryChange: (category: MotionCategoryId) => void;
 }) {
 	const writer = useParamWriter({ clip });
 	const motion = readClipMotion({ params: clip.element.params });
@@ -429,44 +568,70 @@ function PhaseAnimationContent({
 	const [duration, setDuration] = useDraftNumber(
 		current?.duration ?? DEFAULT_ANIMATION_DURATION,
 	);
+	const presets: readonly MotionPresetId[] =
+		MOTION_CATEGORIES.find((entry) => entry.id === category)?.presets ?? [];
+	const isOut = phase === "out";
 
 	return (
 		<>
-			<TileGrid>
-				{MOTION_PRESET_IDS.map((preset) => (
+			<CategoryRow
+				value={category}
+				onChange={onCategoryChange}
+				options={MOTION_CATEGORIES.map((entry) => ({
+					value: entry.id,
+					label: entry.label,
+				}))}
+			/>
+
+			<div className="min-h-0 flex-1 overflow-y-auto pt-1 pb-3">
+				<TileGrid>
 					<Tile
-						key={preset}
-						label={MOTION_PRESET_LABELS[preset]}
-						isActive={(current?.type ?? "none") === preset}
-						onClick={() =>
-							writer.commit({
-								[typeKey]: preset,
-								[durationKey]: duration,
-							})
-						}
+						label="Nenhum"
+						isActive={!current}
+						onClick={() => writer.commit({ [typeKey]: "none" })}
 					>
-						<MotionPreview
-							motion={phaseMotion({ preset, isOut: phase === "out" })}
-							isOut={phase === "out"}
-						/>
+						<MotionPreview motion={null} />
 					</Tile>
-				))}
-			</TileGrid>
+					{presets.map((preset) => (
+						<Tile
+							key={preset}
+							label={MOTION_PRESET_LABELS[preset]}
+							isActive={current?.type === preset}
+							onClick={() =>
+								writer.commit({
+									[typeKey]: preset,
+									[durationKey]: duration,
+								})
+							}
+						>
+							<MotionPreview
+								motion={phaseMotion({ preset, isOut })}
+								isOut={isOut}
+								animate={current?.type === preset}
+							/>
+						</Tile>
+					))}
+				</TileGrid>
+			</div>
 
 			{current && (
-				<LabeledSlider
-					label="Duração"
-					value={duration}
-					min={MIN_MOTION_DURATION}
-					max={MAX_MOTION_DURATION}
-					step={0.1}
-					format={formatSeconds}
-					onChange={(value) => {
-						setDuration(value);
-						writer.preview({ [durationKey]: value });
-					}}
-					onCommit={(value) => writer.commitPreview({ [durationKey]: value })}
-				/>
+				<div className="shrink-0 border-t pt-3 pb-3">
+					<LabeledSlider
+						label="Duração"
+						value={duration}
+						min={MIN_MOTION_DURATION}
+						max={MAX_MOTION_DURATION}
+						step={0.1}
+						format={formatSeconds}
+						onChange={(value) => {
+							setDuration(value);
+							writer.preview({ [durationKey]: value });
+						}}
+						onCommit={(value) =>
+							writer.commitPreview({ [durationKey]: value })
+						}
+					/>
+				</div>
 			)}
 		</>
 	);
@@ -479,47 +644,54 @@ function LoopAnimationContent({ clip }: { clip: SelectedClip }) {
 
 	return (
 		<>
-			<p className="text-muted-foreground px-4 text-xs">
+			<p className="text-muted-foreground shrink-0 px-4 text-xs">
 				Fica repetindo durante o clipe inteiro.
 			</p>
-			<TileGrid>
-				{LOOP_PRESET_IDS.map((preset: LoopPresetId) => (
-					<Tile
-						key={preset}
-						label={LOOP_PRESET_LABELS[preset]}
-						isActive={(loop?.type ?? "none") === preset}
-						onClick={() =>
-							writer.commit({
-								[MOTION_PARAM_KEYS.loopType]: preset,
-								[MOTION_PARAM_KEYS.loopSpeed]: speed,
-							})
-						}
-					>
-						<MotionPreview
-							motion={
-								preset === "none" ? null : { loop: { type: preset, speed: 1 } }
+			<div className="min-h-0 flex-1 overflow-y-auto pt-1 pb-3">
+				<TileGrid>
+					{LOOP_PRESET_IDS.map((preset: LoopPresetId) => (
+						<Tile
+							key={preset}
+							label={preset === "none" ? "Nenhum" : LOOP_PRESET_LABELS[preset]}
+							isActive={(loop?.type ?? "none") === preset}
+							onClick={() =>
+								writer.commit({
+									[MOTION_PARAM_KEYS.loopType]: preset,
+									[MOTION_PARAM_KEYS.loopSpeed]: speed,
+								})
 							}
-						/>
-					</Tile>
-				))}
-			</TileGrid>
+						>
+							<MotionPreview
+								motion={
+									preset === "none"
+										? null
+										: { loop: { type: preset, speed: 1 } }
+								}
+								animate={loop?.type === preset}
+							/>
+						</Tile>
+					))}
+				</TileGrid>
+			</div>
 
 			{loop && (
-				<LabeledSlider
-					label="Velocidade"
-					value={speed}
-					min={MIN_LOOP_SPEED}
-					max={MAX_LOOP_SPEED}
-					step={0.05}
-					format={(value) => `${value.toFixed(2)}x`}
-					onChange={(value) => {
-						setSpeed(value);
-						writer.preview({ [MOTION_PARAM_KEYS.loopSpeed]: value });
-					}}
-					onCommit={(value) =>
-						writer.commitPreview({ [MOTION_PARAM_KEYS.loopSpeed]: value })
-					}
-				/>
+				<div className="shrink-0 border-t pt-3 pb-3">
+					<LabeledSlider
+						label="Velocidade"
+						value={speed}
+						min={MIN_LOOP_SPEED}
+						max={MAX_LOOP_SPEED}
+						step={0.05}
+						format={(value) => `${value.toFixed(2)}x`}
+						onChange={(value) => {
+							setSpeed(value);
+							writer.preview({ [MOTION_PARAM_KEYS.loopSpeed]: value });
+						}}
+						onCommit={(value) =>
+							writer.commitPreview({ [MOTION_PARAM_KEYS.loopSpeed]: value })
+						}
+					/>
+				</div>
 			)}
 		</>
 	);
@@ -607,6 +779,7 @@ function TransitionPanelContent({ clip }: { clip: SelectedClip }) {
 								preset: TRANSITION_PREVIEW_PRESET[id],
 								isOut: false,
 							})}
+							animate={(transition?.type ?? "none") === id}
 						/>
 					</Tile>
 				))}

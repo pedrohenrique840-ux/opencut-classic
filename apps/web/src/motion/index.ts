@@ -42,6 +42,21 @@ export const MOTION_PRESET_IDS = [
 	"glitch",
 	"flash",
 	"pixelate",
+	"glow",
+	"dream",
+	"wipe-left",
+	"wipe-right",
+	"wipe-up",
+	"wipe-down",
+	"iris",
+	"diamond",
+	"blinds",
+	"open",
+	"cube-left",
+	"cube-right",
+	"roll",
+	"jelly",
+	"shake-v",
 ] as const;
 
 export type MotionPresetId = (typeof MOTION_PRESET_IDS)[number];
@@ -73,7 +88,100 @@ export const MOTION_PRESET_LABELS: Record<MotionPresetId, string> = {
 	glitch: "Falha",
 	flash: "Flash",
 	pixelate: "Pixelado",
+	glow: "Brilho",
+	dream: "Sonho",
+	"wipe-left": "Cortina ←",
+	"wipe-right": "Cortina →",
+	"wipe-up": "Cortina ↑",
+	"wipe-down": "Cortina ↓",
+	iris: "Círculo",
+	diamond: "Losango",
+	blinds: "Persianas",
+	open: "Abrir",
+	"cube-left": "Cubo ←",
+	"cube-right": "Cubo →",
+	roll: "Rolar",
+	jelly: "Gelatina",
+	"shake-v": "Tremor ↕",
 };
+
+/** CapCut-style categories for the animation picker. */
+export const MOTION_CATEGORIES = [
+	{
+		id: "trending",
+		label: "Em alta",
+		presets: [
+			"fade",
+			"zoom-in",
+			"pop",
+			"whirl",
+			"glitch",
+			"iris",
+			"bounce",
+			"flash",
+			"cube-left",
+			"tv",
+			"zoom-blur",
+			"wipe-right",
+		],
+	},
+	{
+		id: "basic",
+		label: "Básico",
+		presets: [
+			"fade",
+			"zoom-in",
+			"zoom-out",
+			"slide-left",
+			"slide-right",
+			"slide-up",
+			"slide-down",
+			"rise",
+			"drop",
+			"spin",
+			"blur",
+			"zoom-blur",
+		],
+	},
+	{
+		id: "light",
+		label: "Luz",
+		presets: ["flash", "glow", "dream", "tv"],
+	},
+	{
+		id: "glitch",
+		label: "Falha",
+		presets: ["glitch", "pixelate", "shake"],
+	},
+	{
+		id: "mask",
+		label: "Máscara",
+		presets: [
+			"wipe-left",
+			"wipe-right",
+			"wipe-up",
+			"wipe-down",
+			"iris",
+			"diamond",
+			"blinds",
+			"open",
+		],
+	},
+	{
+		id: "3d",
+		label: "3D",
+		presets: ["cube-left", "cube-right", "flip-h", "flip-v", "roll", "whirl", "squeeze"],
+	},
+	{
+		id: "vibrate",
+		label: "Vibração",
+		presets: ["shake", "shake-v", "jelly", "swing", "elastic", "pop", "bounce"],
+	},
+] as const satisfies readonly {
+	id: string;
+	label: string;
+	presets: readonly MotionPresetId[];
+}[];
 
 export const LOOP_PRESET_IDS = [
 	"none",
@@ -131,6 +239,11 @@ export const TRANSITION_IDS = [
 	"blur",
 	"glitch",
 	"pixelate",
+	"wipe-left",
+	"wipe-right",
+	"iris",
+	"blinds",
+	"cube",
 ] as const;
 
 export type TransitionId = (typeof TRANSITION_IDS)[number];
@@ -157,6 +270,11 @@ export const TRANSITION_LABELS: Record<TransitionId, string> = {
 	blur: "Desfocar",
 	glitch: "Falha",
 	pixelate: "Pixelado",
+	"wipe-left": "Cortina ←",
+	"wipe-right": "Cortina →",
+	iris: "Círculo",
+	blinds: "Persianas",
+	cube: "Cubo",
 };
 
 /** How each transition is played: out-animation of A, in-animation of B. */
@@ -184,6 +302,11 @@ const TRANSITION_PHASES: Record<
 	blur: { out: "blur", in: "blur" },
 	glitch: { out: "glitch", in: "glitch" },
 	pixelate: { out: "pixelate", in: "pixelate" },
+	"wipe-left": { out: "wipe-left", in: "wipe-left" },
+	"wipe-right": { out: "wipe-right", in: "wipe-right" },
+	iris: { out: "iris", in: "iris" },
+	blinds: { out: "blinds", in: "blinds" },
+	cube: { out: "cube-left", in: "cube-left" },
 };
 
 /** The motion a transition tile should preview. */
@@ -241,6 +364,25 @@ export interface TransitionConfig {
 	duration: number;
 }
 
+export const MASK_SHAPES = [
+	"wipe-left",
+	"wipe-right",
+	"wipe-up",
+	"wipe-down",
+	"iris",
+	"diamond",
+	"blinds",
+	"open",
+] as const;
+
+export type MaskShape = (typeof MASK_SHAPES)[number];
+
+export interface MotionMask {
+	shape: MaskShape;
+	/** 0 = fully hidden, 1 = fully revealed */
+	visible: number;
+}
+
 export interface MotionModifiers {
 	opacity: number;
 	/** Uniform scale */
@@ -256,6 +398,8 @@ export interface MotionModifiers {
 	flash: number;
 	glitch: number;
 	pixelate: number;
+	/** Shape reveal (frame-fx stage); null when not masking */
+	mask: MotionMask | null;
 }
 
 export const IDENTITY_MOTION: MotionModifiers = {
@@ -270,6 +414,7 @@ export const IDENTITY_MOTION: MotionModifiers = {
 	flash: 0,
 	glitch: 0,
 	pixelate: 0,
+	mask: null,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -606,6 +751,48 @@ function phaseModifiers({
 			return { flash: hidden };
 		case "pixelate":
 			return { pixelate: hidden, opacity: clamp01(0.4 + eased) };
+		case "glow":
+			return { flash: hidden * 0.9, blur: hidden * 0.6, scale: 1 + 0.15 * hidden };
+		case "dream":
+			return { opacity: eased, blur: hidden, flash: hidden * 0.5 };
+		case "wipe-left":
+		case "wipe-right":
+		case "wipe-up":
+		case "wipe-down":
+		case "iris":
+		case "diamond":
+		case "blinds":
+		case "open":
+			return { mask: { shape: type, visible: eased } };
+		case "cube-left":
+		case "cube-right": {
+			// A face of a turning cube: squashed on one axis while sliding in.
+			const dir = type === "cube-left" ? -1 : 1;
+			return {
+				stretchX: Math.max(0.001, eased),
+				offsetX: -along * dir * hidden * w * 0.5,
+				opacity: clamp01(0.3 + eased),
+			};
+		}
+		case "roll":
+			return {
+				rotate: along * 90 * hidden,
+				offsetX: -along * hidden * w * 0.6,
+				opacity: eased,
+			};
+		case "jelly": {
+			const wobble = Math.sin(p * Math.PI * 5) * (1 - p);
+			return {
+				stretchX: 1 + 0.35 * wobble,
+				stretchY: 1 - 0.35 * wobble,
+				opacity: clamp01(p * 4),
+			};
+		}
+		case "shake-v":
+			return {
+				offsetY: Math.sin(p * Math.PI * 14) * h * 0.06 * hidden,
+				opacity: clamp01(p * 3),
+			};
 		default:
 			return {};
 	}
@@ -692,6 +879,7 @@ function combine({
 		flash: Math.max(a.flash, b.flash ?? 0),
 		glitch: Math.max(a.glitch, b.glitch ?? 0),
 		pixelate: Math.max(a.pixelate, b.pixelate ?? 0),
+		mask: b.mask ?? a.mask,
 	};
 }
 

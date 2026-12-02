@@ -4,7 +4,7 @@ import {
 	drawGradedFrame,
 	supportsCanvasFilter,
 } from "@/color-grade";
-import type { MotionModifiers } from "@/motion";
+import type { MotionMask, MotionModifiers } from "@/motion";
 import {
 	drawPixelated,
 	drawRgbSplit,
@@ -62,7 +62,10 @@ export function readClipEffect({
 	};
 }
 
-export type MotionFx = Pick<MotionModifiers, "flash" | "glitch" | "pixelate">;
+export type MotionFx = Pick<
+	MotionModifiers,
+	"flash" | "glitch" | "pixelate" | "mask"
+>;
 
 export interface FrameStyle {
 	grade?: ColorGrade | null;
@@ -73,7 +76,13 @@ export interface FrameStyle {
 }
 
 function hasMotionFx(fx: MotionFx | null | undefined): fx is MotionFx {
-	return !!fx && (fx.flash > 0.001 || fx.glitch > 0.001 || fx.pixelate > 0.001);
+	return (
+		!!fx &&
+		(fx.flash > 0.001 ||
+			fx.glitch > 0.001 ||
+			fx.pixelate > 0.001 ||
+			(!!fx.mask && fx.mask.visible < 0.999))
+	);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -142,6 +151,62 @@ function makeScratch(state: FrameState): Scratch {
 
 const FX_FPS = 30;
 
+/** Keeps only the revealed part of the frame. */
+function applyMask({
+	ctx,
+	width: w,
+	height: h,
+	mask,
+}: {
+	ctx: OffscreenCanvasRenderingContext2D;
+	width: number;
+	height: number;
+	mask: MotionMask;
+}) {
+	const v = Math.min(1, Math.max(0, mask.visible));
+	ctx.save();
+	ctx.globalCompositeOperation = "destination-in";
+	ctx.fillStyle = "#000";
+	ctx.beginPath();
+	switch (mask.shape) {
+		case "wipe-right":
+			ctx.rect(0, 0, w * v, h);
+			break;
+		case "wipe-left":
+			ctx.rect(w * (1 - v), 0, w * v, h);
+			break;
+		case "wipe-down":
+			ctx.rect(0, 0, w, h * v);
+			break;
+		case "wipe-up":
+			ctx.rect(0, h * (1 - v), w, h * v);
+			break;
+		case "iris":
+			ctx.arc(w / 2, h / 2, (Math.hypot(w, h) / 2) * v, 0, Math.PI * 2);
+			break;
+		case "diamond": {
+			const r = (w / 2 + h / 2) * v;
+			ctx.moveTo(w / 2, h / 2 - r);
+			ctx.lineTo(w / 2 + r, h / 2);
+			ctx.lineTo(w / 2, h / 2 + r);
+			ctx.lineTo(w / 2 - r, h / 2);
+			ctx.closePath();
+			break;
+		}
+		case "blinds": {
+			const strips = 8;
+			const strip = h / strips;
+			for (let i = 0; i < strips; i++) ctx.rect(0, i * strip, w, strip * v);
+			break;
+		}
+		case "open":
+			ctx.rect((w * (1 - v)) / 2, 0, w * v, h);
+			break;
+	}
+	ctx.fill();
+	ctx.restore();
+}
+
 function applyMotionFx({
 	ctx,
 	frame,
@@ -205,6 +270,10 @@ function applyMotionFx({
 		ctx.fillRect(0, 0, width, height);
 		ctx.restore();
 	}
+
+	if (fx.mask && fx.mask.visible < 0.999) {
+		applyMask({ ctx, width, height, mask: fx.mask });
+	}
 }
 
 function buildKey({
@@ -238,7 +307,7 @@ function buildKey({
 			: "",
 		style.effect ? `${style.effect.id}:${style.effect.intensity}` : "",
 		hasMotionFx(fx)
-			? `${fx.flash.toFixed(3)}:${fx.glitch.toFixed(3)}:${fx.pixelate.toFixed(3)}`
+			? `${fx.flash.toFixed(3)}:${fx.glitch.toFixed(3)}:${fx.pixelate.toFixed(3)}:${fx.mask ? `${fx.mask.shape}${fx.mask.visible.toFixed(3)}` : ""}`
 			: "",
 		animatedFrame,
 	].join("|");

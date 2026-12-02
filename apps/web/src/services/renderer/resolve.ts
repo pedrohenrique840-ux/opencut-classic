@@ -149,6 +149,7 @@ function applyMotion({
 	context,
 	effectWidth,
 	effectHeight,
+	supportsFrameFx = true,
 }: {
 	motion: ClipMotion | undefined;
 	clipTime: number;
@@ -159,6 +160,8 @@ function applyMotion({
 	context: ResolveContext;
 	effectWidth: number;
 	effectHeight: number;
+	/** False for text/graphics, which skip the frame-fx stage. */
+	supportsFrameFx?: boolean;
 }): {
 	transform: Transform;
 	opacity: number;
@@ -200,13 +203,17 @@ function applyMotion({
 			},
 			rotate: transform.rotate + modifiers.rotate,
 		},
-		opacity: opacity * modifiers.opacity,
+		opacity:
+			opacity *
+			modifiers.opacity *
+			(supportsFrameFx || !modifiers.mask ? 1 : modifiers.mask.visible),
 		effectPasses:
 			blurPasses.length > 0 ? [...effectPasses, blurPasses] : effectPasses,
 		motionFx: {
 			flash: modifiers.flash,
 			glitch: modifiers.glitch,
 			pixelate: modifiers.pixelate,
+			mask: modifiers.mask,
 		},
 		clipSeconds,
 	};
@@ -232,11 +239,13 @@ function resolveVisualState({
 	context,
 	sourceWidth,
 	sourceHeight,
+	supportsFrameFx = true,
 }: {
 	params: VisualNodeParams;
 	context: ResolveContext;
 	sourceWidth: number;
 	sourceHeight: number;
+	supportsFrameFx?: boolean;
 }): ResolvedVisualNodeState | null {
 	const clipTime = context.time - params.timeOffset;
 	if (clipTime < 0 || clipTime >= params.duration) {
@@ -285,6 +294,7 @@ function resolveVisualState({
 		context,
 		effectWidth,
 		effectHeight,
+		supportsFrameFx,
 	});
 
 	return {
@@ -428,6 +438,7 @@ function resolveGraphicNode({
 		context,
 		sourceWidth: DEFAULT_GRAPHIC_SOURCE_SIZE,
 		sourceHeight: DEFAULT_GRAPHIC_SOURCE_SIZE,
+		supportsFrameFx: false,
 	});
 	if (!visualState) {
 		return null;
@@ -486,6 +497,7 @@ function resolveTextNode({
 		context,
 		effectWidth: context.renderer.width,
 		effectHeight: context.renderer.height,
+		supportsFrameFx: false,
 	});
 
 	return {
