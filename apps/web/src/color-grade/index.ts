@@ -191,7 +191,8 @@ export function getColorFilterCss({ filter }: { filter: ColorFilterId }): string
 
 let filterSupport: boolean | null = null;
 
-function supportsCanvasFilter(): boolean {
+/** Whether Canvas 2D `filter` works here (not in Safari before 18). */
+export function supportsCanvasFilter(): boolean {
 	if (filterSupport !== null) return filterSupport;
 	try {
 		const ctx =
@@ -205,94 +206,31 @@ function supportsCanvasFilter(): boolean {
 	return filterSupport;
 }
 
-interface GradeState {
-	canvases: [OffscreenCanvas | null, OffscreenCanvas | null];
-	index: 0 | 1;
-	lastKey: string | null;
-	current: OffscreenCanvas | null;
-}
-
-const gradeStates = new WeakMap<object, GradeState>();
-const sourceIds = new WeakMap<object, number>();
-let nextSourceId = 1;
-
-function getSourceId(source: CanvasImageSource): number {
-	const key = source as unknown as object;
-	let id = sourceIds.get(key);
-	if (id === undefined) {
-		id = nextSourceId++;
-		sourceIds.set(key, id);
-	}
-	return id;
-}
-
-function ensureCanvas({
-	canvas,
-	width,
-	height,
-}: {
-	canvas: OffscreenCanvas | null;
-	width: number;
-	height: number;
-}): OffscreenCanvas {
-	if (!canvas) return new OffscreenCanvas(width, height);
-	if (canvas.width !== width) canvas.width = width;
-	if (canvas.height !== height) canvas.height = height;
-	return canvas;
-}
-
-/**
- * Returns `source` with the grade applied.
- *
- * The compositor re-uploads a texture only when the source *object* changes,
- * so results alternate between two canvases per `owner` and are reused while
- * nothing changed (`frameKey`, source, size and grade all identical).
- */
-export function applyColorGrade({
-	owner,
+/** Draws `source` into a cleared `ctx` with the grade applied. */
+export function drawGradedFrame({
+	ctx,
 	source,
 	width,
 	height,
-	frameKey,
 	grade,
 }: {
-	owner: object;
+	ctx: OffscreenCanvasRenderingContext2D;
 	source: CanvasImageSource;
 	width: number;
 	height: number;
-	frameKey: string | number;
 	grade: ColorGrade | null | undefined;
-}): CanvasImageSource {
-	if (!grade || width <= 0 || height <= 0 || !supportsCanvasFilter()) {
-		return source;
+}): void {
+	ctx.save();
+	ctx.clearRect(0, 0, width, height);
+	if (!grade) {
+		ctx.drawImage(source, 0, 0, width, height);
+		ctx.restore();
+		return;
 	}
-
-	const key = `${frameKey}|${getSourceId(source)}|${width}x${height}|${grade.filter}|${grade.intensity}|${grade.brightness}|${grade.contrast}|${grade.saturation}`;
-	let state = gradeStates.get(owner);
-	if (!state) {
-		state = { canvases: [null, null], index: 0, lastKey: null, current: null };
-		gradeStates.set(owner, state);
-	}
-	if (state.lastKey === key && state.current) {
-		return state.current;
-	}
-
-	const nextIndex: 0 | 1 = state.index === 0 ? 1 : 0;
-	const canvas = ensureCanvas({
-		canvas: state.canvases[nextIndex],
-		width,
-		height,
-	});
-	state.canvases[nextIndex] = canvas;
-
-	const ctx = canvas.getContext("2d");
-	if (!ctx) return source;
 
 	const adjustments = buildAdjustmentCss({ grade });
 	const preset = COLOR_FILTER_CSS[grade.filter];
 
-	ctx.clearRect(0, 0, width, height);
-	ctx.globalAlpha = 1;
 	ctx.filter = adjustments || "none";
 	ctx.drawImage(source, 0, 0, width, height);
 
@@ -302,12 +240,5 @@ export function applyColorGrade({
 		ctx.filter = `${adjustments} ${preset}`.trim();
 		ctx.drawImage(source, 0, 0, width, height);
 	}
-
-	ctx.filter = "none";
-	ctx.globalAlpha = 1;
-
-	state.index = nextIndex;
-	state.current = canvas;
-	state.lastKey = key;
-	return canvas;
+	ctx.restore();
 }

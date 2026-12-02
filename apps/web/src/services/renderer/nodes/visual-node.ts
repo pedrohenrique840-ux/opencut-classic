@@ -5,6 +5,7 @@ import type { BlendMode, Transform } from "@/rendering";
 import type { RetimeConfig, VisualElement } from "@/timeline";
 import type { ClipMotion } from "@/motion";
 import type { ColorGrade } from "@/color-grade";
+import type { ClipEffect, MotionFx } from "@/frame-fx";
 
 export interface VisualNodeParams {
 	duration: number;
@@ -22,6 +23,8 @@ export interface VisualNodeParams {
 	motion?: ClipMotion;
 	/** Color filter + adjustments (video, image and sticker only). */
 	colorGrade?: ColorGrade | null;
+	/** Canvas video effect (video, image and sticker only). */
+	clipEffect?: ClipEffect | null;
 }
 
 export interface ResolvedVisualNodeState {
@@ -29,6 +32,10 @@ export interface ResolvedVisualNodeState {
 	transform: Transform;
 	opacity: number;
 	effectPasses: EffectPass[][];
+	/** Transition fx for the frame-fx stage (flash, glitch, pixelate). */
+	motionFx?: MotionFx | null;
+	/** Seconds since the clip started. */
+	clipSeconds?: number;
 }
 
 export interface ResolvedVisualSourceNodeState extends ResolvedVisualNodeState {

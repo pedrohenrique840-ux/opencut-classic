@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Slider } from "@/components/ui/slider";
 import { useEditor } from "@/editor/use-editor";
@@ -21,13 +21,31 @@ import {
 	MOTION_PARAM_KEYS,
 	MOTION_PRESET_IDS,
 	MOTION_PRESET_LABELS,
+	type ClipMotion,
+	computeMotionModifiers,
+	DEFAULT_LOOP_SPEED,
+	LOOP_PRESET_IDS,
+	LOOP_PRESET_LABELS,
+	type LoopPresetId,
+	MAX_LOOP_SPEED,
+	MIN_LOOP_SPEED,
 	type MotionPresetId,
 	readClipMotion,
 	readTransition,
 	TRANSITION_IDS,
 	TRANSITION_LABELS,
-	type TransitionId,
+	TRANSITION_PREVIEW_PRESET,
 } from "@/motion";
+import {
+	DEFAULT_EFFECT_INTENSITY,
+	EFFECT_CATEGORIES,
+	EFFECT_CATEGORY_LABELS,
+	EFFECT_PARAM_KEYS,
+	EFFECTS,
+	type EffectCategory,
+	processSourceFrame,
+	readClipEffect,
+} from "@/frame-fx";
 import {
 	COLOR_ADJUSTMENTS,
 	COLOR_FILTER_IDS,
@@ -261,44 +279,104 @@ function formatSeconds(value: number): string {
 /*                              Motion previews                               */
 /* -------------------------------------------------------------------------- */
 
-const MOTION_PREVIEW_CSS = `
-@keyframes oc-fade { 0%,15% { opacity: 0 } 60%,100% { opacity: 1 } }
-@keyframes oc-zoom-in { 0%,15% { transform: scale(.4); opacity: 0 } 60%,100% { transform: scale(1); opacity: 1 } }
-@keyframes oc-zoom-out { 0%,15% { transform: scale(1.7); opacity: 0 } 60%,100% { transform: scale(1); opacity: 1 } }
-@keyframes oc-slide-left { 0%,15% { transform: translateX(160%) } 60%,100% { transform: none } }
-@keyframes oc-slide-right { 0%,15% { transform: translateX(-160%) } 60%,100% { transform: none } }
-@keyframes oc-slide-up { 0%,15% { transform: translateY(160%) } 60%,100% { transform: none } }
-@keyframes oc-slide-down { 0%,15% { transform: translateY(-160%) } 60%,100% { transform: none } }
-@keyframes oc-spin { 0%,15% { transform: rotate(-180deg) scale(.5); opacity: 0 } 60%,100% { transform: none; opacity: 1 } }
-@keyframes oc-blur { 0%,15% { filter: blur(6px); opacity: .6 } 60%,100% { filter: none; opacity: 1 } }
-`;
+/**
+ * One requestAnimationFrame loop drives every preview tile, writing styles
+ * straight to the DOM so dozens of tiles don't re-render React each frame.
+ */
+type PreviewTick = (seconds: number) => void;
+const previewTicks = new Set<PreviewTick>();
+let previewFrame: number | null = null;
 
+function runPreviewLoop() {
+	const seconds = performance.now() / 1000;
+	for (const tick of previewTicks) tick(seconds);
+	previewFrame = previewTicks.size > 0 ? requestAnimationFrame(runPreviewLoop) : null;
+}
+
+function usePreviewTick(tick: PreviewTick | null) {
+	const tickRef = useRef(tick);
+	tickRef.current = tick;
+	const enabled = tick !== null;
+	useEffect(() => {
+		if (!enabled) return;
+		const wrapped: PreviewTick = (seconds) => tickRef.current?.(seconds);
+		previewTicks.add(wrapped);
+		if (previewFrame === null) previewFrame = requestAnimationFrame(runPreviewLoop);
+		return () => {
+			previewTicks.delete(wrapped);
+		};
+	}, [enabled]);
+}
+
+const PREVIEW_SIZE = 64;
+const PREVIEW_CYCLE = 2;
+const PREVIEW_PHASE = 0.8;
+
+/** Tile preview that plays the real motion math on a small box. */
 function MotionPreview({
-	preset,
-	reverse,
+	motion,
+	isOut,
 }: {
-	preset: MotionPresetId;
-	reverse?: boolean;
+	motion: ClipMotion | null;
+	isOut?: boolean;
 }) {
-	if (preset === "none") {
+	const boxRef = useRef<HTMLDivElement>(null);
+
+	usePreviewTick(
+		motion
+			? (seconds) => {
+					const box = boxRef.current;
+					if (!box) return;
+					const isLoop = !!motion.loop;
+					const t = isLoop ? seconds : seconds % PREVIEW_CYCLE;
+					// Out-animations play at the end of a short fake clip.
+					const clipSeconds = isOut ? t + (2 * PREVIEW_PHASE - PREVIEW_CYCLE) : t;
+					const m = computeMotionModifiers({
+						motion,
+						clipSeconds: isLoop ? t : Math.max(0, clipSeconds),
+						durationSeconds: isLoop ? 1000 : 2 * PREVIEW_PHASE,
+						canvasWidth: PREVIEW_SIZE,
+						canvasHeight: PREVIEW_SIZE,
+					});
+					const hiddenAfterOut = isOut && clipSeconds > 2 * PREVIEW_PHASE;
+					box.style.opacity = hiddenAfterOut ? "0" : String(m.opacity);
+					box.style.transform = `translate(${m.offsetX}px, ${m.offsetY}px) rotate(${m.rotate}deg) scale(${m.scale * m.stretchX}, ${m.scale * m.stretchY})`;
+					box.style.filter = `blur(${(m.blur + m.pixelate) * 4}px) brightness(${1 + m.flash * 2.5})`;
+				}
+			: null,
+	);
+
+	if (!motion) {
 		return <span className="text-muted-foreground text-xl">⊘</span>;
 	}
 	return (
 		<div
-			className="bg-primary size-1/3 rounded-sm"
+			ref={boxRef}
+			className="size-2/5 rounded-md"
 			style={{
-				animation: `oc-${preset} 1.6s ease-out infinite`,
-				animationDirection: reverse ? "reverse" : "normal",
+				background: "linear-gradient(135deg, #f4a261, #e76f51 45%, #2a9d8f)",
 			}}
 		/>
 	);
+}
+
+function phaseMotion({
+	preset,
+	isOut,
+}: {
+	preset: MotionPresetId;
+	isOut: boolean;
+}): ClipMotion | null {
+	if (preset === "none") return null;
+	const phase = { type: preset, duration: PREVIEW_PHASE };
+	return isOut ? { out: phase } : { in: phase };
 }
 
 /* -------------------------------------------------------------------------- */
 /*                               Animation panel                              */
 /* -------------------------------------------------------------------------- */
 
-type AnimationPhase = "in" | "out";
+type AnimationPhase = "in" | "out" | "loop";
 
 export function AnimationPanel() {
 	const clip = useSelectedClip();
@@ -309,23 +387,35 @@ export function AnimationPanel() {
 	}
 
 	return (
-		<AnimationPanelContent
-			key={clip.element.id}
-			clip={clip}
-			phase={phase}
-			onPhaseChange={setPhase}
-		/>
+		<div className="flex h-full flex-col gap-4 overflow-y-auto pb-4">
+			<Segmented
+				value={phase}
+				onChange={setPhase}
+				options={[
+					{ value: "in", label: "Entrada" },
+					{ value: "out", label: "Saída" },
+					{ value: "loop", label: "Combinação" },
+				]}
+			/>
+			{phase === "loop" ? (
+				<LoopAnimationContent key={clip.element.id} clip={clip} />
+			) : (
+				<PhaseAnimationContent
+					key={`${clip.element.id}-${phase}`}
+					clip={clip}
+					phase={phase}
+				/>
+			)}
+		</div>
 	);
 }
 
-function AnimationPanelContent({
+function PhaseAnimationContent({
 	clip,
 	phase,
-	onPhaseChange,
 }: {
 	clip: SelectedClip;
-	phase: AnimationPhase;
-	onPhaseChange: (phase: AnimationPhase) => void;
+	phase: "in" | "out";
 }) {
 	const writer = useParamWriter({ clip });
 	const motion = readClipMotion({ params: clip.element.params });
@@ -341,17 +431,7 @@ function AnimationPanelContent({
 	);
 
 	return (
-		<div className="flex h-full flex-col gap-4 overflow-y-auto pb-4">
-			<style>{MOTION_PREVIEW_CSS}</style>
-			<Segmented
-				value={phase}
-				onChange={onPhaseChange}
-				options={[
-					{ value: "in", label: "Entrada" },
-					{ value: "out", label: "Saída" },
-				]}
-			/>
-
+		<>
 			<TileGrid>
 				{MOTION_PRESET_IDS.map((preset) => (
 					<Tile
@@ -365,7 +445,10 @@ function AnimationPanelContent({
 							})
 						}
 					>
-						<MotionPreview preset={preset} reverse={phase === "out"} />
+						<MotionPreview
+							motion={phaseMotion({ preset, isOut: phase === "out" })}
+							isOut={phase === "out"}
+						/>
 					</Tile>
 				))}
 			</TileGrid>
@@ -385,25 +468,66 @@ function AnimationPanelContent({
 					onCommit={(value) => writer.commitPreview({ [durationKey]: value })}
 				/>
 			)}
-		</div>
+		</>
+	);
+}
+
+function LoopAnimationContent({ clip }: { clip: SelectedClip }) {
+	const writer = useParamWriter({ clip });
+	const loop = readClipMotion({ params: clip.element.params }).loop;
+	const [speed, setSpeed] = useDraftNumber(loop?.speed ?? DEFAULT_LOOP_SPEED);
+
+	return (
+		<>
+			<p className="text-muted-foreground px-4 text-xs">
+				Fica repetindo durante o clipe inteiro.
+			</p>
+			<TileGrid>
+				{LOOP_PRESET_IDS.map((preset: LoopPresetId) => (
+					<Tile
+						key={preset}
+						label={LOOP_PRESET_LABELS[preset]}
+						isActive={(loop?.type ?? "none") === preset}
+						onClick={() =>
+							writer.commit({
+								[MOTION_PARAM_KEYS.loopType]: preset,
+								[MOTION_PARAM_KEYS.loopSpeed]: speed,
+							})
+						}
+					>
+						<MotionPreview
+							motion={
+								preset === "none" ? null : { loop: { type: preset, speed: 1 } }
+							}
+						/>
+					</Tile>
+				))}
+			</TileGrid>
+
+			{loop && (
+				<LabeledSlider
+					label="Velocidade"
+					value={speed}
+					min={MIN_LOOP_SPEED}
+					max={MAX_LOOP_SPEED}
+					step={0.05}
+					format={(value) => `${value.toFixed(2)}x`}
+					onChange={(value) => {
+						setSpeed(value);
+						writer.preview({ [MOTION_PARAM_KEYS.loopSpeed]: value });
+					}}
+					onCommit={(value) =>
+						writer.commitPreview({ [MOTION_PARAM_KEYS.loopSpeed]: value })
+					}
+				/>
+			)}
+		</>
 	);
 }
 
 /* -------------------------------------------------------------------------- */
 /*                              Transition panel                              */
 /* -------------------------------------------------------------------------- */
-
-const TRANSITION_PREVIEW: Record<TransitionId, MotionPresetId> = {
-	none: "none",
-	fade: "fade",
-	zoom: "zoom-out",
-	"slide-left": "slide-left",
-	"slide-right": "slide-right",
-	"slide-up": "slide-up",
-	"slide-down": "slide-down",
-	spin: "spin",
-	blur: "blur",
-};
 
 export function TransitionPanel() {
 	const clip = useSelectedClip();
@@ -461,7 +585,6 @@ function TransitionPanelContent({ clip }: { clip: SelectedClip }) {
 
 	return (
 		<div className="flex h-full flex-col gap-4 overflow-y-auto pb-4">
-			<style>{MOTION_PREVIEW_CSS}</style>
 			<p className="text-muted-foreground px-4 text-xs">
 				Entre este clipe e o próximo.
 			</p>
@@ -479,7 +602,12 @@ function TransitionPanelContent({ clip }: { clip: SelectedClip }) {
 							})
 						}
 					>
-						<MotionPreview preset={TRANSITION_PREVIEW[id]} />
+						<MotionPreview
+							motion={phaseMotion({
+								preset: TRANSITION_PREVIEW_PRESET[id],
+								isOut: false,
+							})}
+						/>
 					</Tile>
 				))}
 			</TileGrid>
@@ -689,5 +817,209 @@ function AdjustmentSlider({
 			}}
 			onCommit={(next) => writer.commitPreview({ [paramKey]: next })}
 		/>
+	);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                Effects panel                               */
+/* -------------------------------------------------------------------------- */
+
+const THUMB_SOURCE_SIZE = 144;
+let thumbSource: OffscreenCanvas | null = null;
+
+/** A tiny landscape scene so every effect has something to show. */
+function getThumbSource(): OffscreenCanvas | null {
+	if (thumbSource) return thumbSource;
+	if (typeof OffscreenCanvas === "undefined") return null;
+	const size = THUMB_SOURCE_SIZE;
+	const canvas = new OffscreenCanvas(size, size);
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return null;
+	const sky = ctx.createLinearGradient(0, 0, 0, size);
+	sky.addColorStop(0, "#4cc9f0");
+	sky.addColorStop(0.6, "#f8a5c2");
+	sky.addColorStop(1, "#f6bd60");
+	ctx.fillStyle = sky;
+	ctx.fillRect(0, 0, size, size);
+	ctx.fillStyle = "#ffd166";
+	ctx.beginPath();
+	ctx.arc(size * 0.68, size * 0.42, size * 0.14, 0, Math.PI * 2);
+	ctx.fill();
+	ctx.fillStyle = "#2a9d8f";
+	ctx.beginPath();
+	ctx.moveTo(0, size * 0.78);
+	ctx.lineTo(size * 0.35, size * 0.5);
+	ctx.lineTo(size * 0.7, size * 0.8);
+	ctx.lineTo(size, size * 0.62);
+	ctx.lineTo(size, size);
+	ctx.lineTo(0, size);
+	ctx.fill();
+	ctx.fillStyle = "#264653";
+	ctx.fillRect(0, size * 0.88, size, size * 0.12);
+	thumbSource = canvas;
+	return canvas;
+}
+
+function EffectThumb({
+	effectId,
+	animate,
+}: {
+	effectId: string | null;
+	animate: boolean;
+}) {
+	const canvasRef = useRef<HTMLCanvasElement>(null);
+	const ownerRef = useRef({});
+
+	const paint = (seconds: number) => {
+		const canvas = canvasRef.current;
+		const source = getThumbSource();
+		const ctx = canvas?.getContext("2d");
+		if (!canvas || !source || !ctx) return;
+		const frame = processSourceFrame({
+			owner: ownerRef.current,
+			source,
+			width: THUMB_SOURCE_SIZE,
+			height: THUMB_SOURCE_SIZE,
+			frameKey: "thumb",
+			style: {
+				effect: effectId
+					? { id: effectId, intensity: DEFAULT_EFFECT_INTENSITY + 10 }
+					: null,
+				clipSeconds: seconds,
+			},
+		});
+		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+	};
+
+	// Paint a still frame once per effect; animation runs through the ticker.
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	useEffect(() => paint(0.6), [effectId]);
+	usePreviewTick(animate ? paint : null);
+
+	return (
+		<canvas
+			ref={canvasRef}
+			width={THUMB_SOURCE_SIZE}
+			height={THUMB_SOURCE_SIZE}
+			className="size-full"
+		/>
+	);
+}
+
+type EffectTab = EffectCategory | "all";
+
+export function EffectsPanel() {
+	const clip = useSelectedClip();
+	const [tab, setTab] = useState<EffectTab>("all");
+
+	if (!clip || !supportsColorGrade(clip.element)) {
+		return (
+			<EmptyState>Efeitos funcionam em vídeos, imagens e stickers.</EmptyState>
+		);
+	}
+
+	return (
+		<EffectsPanelContent
+			key={clip.element.id}
+			clip={clip}
+			tab={tab}
+			onTabChange={setTab}
+		/>
+	);
+}
+
+function EffectsPanelContent({
+	clip,
+	tab,
+	onTabChange,
+}: {
+	clip: SelectedClip;
+	tab: EffectTab;
+	onTabChange: (tab: EffectTab) => void;
+}) {
+	const writer = useParamWriter({ clip });
+	const current = readClipEffect({ params: clip.element.params });
+	const [intensity, setIntensity] = useDraftNumber(
+		current?.intensity ?? DEFAULT_EFFECT_INTENSITY,
+	);
+	const visible =
+		tab === "all" ? EFFECTS : EFFECTS.filter((effect) => effect.category === tab);
+	const tabs: { value: EffectTab; label: string }[] = [
+		{ value: "all", label: "Todos" },
+		...EFFECT_CATEGORIES.map((category) => ({
+			value: category,
+			label: EFFECT_CATEGORY_LABELS[category],
+		})),
+	];
+
+	return (
+		<div className="flex h-full flex-col gap-3 pb-4">
+			<div className="scrollbar-hidden flex shrink-0 gap-1 overflow-x-auto px-4">
+				{tabs.map((option) => (
+					<button
+						key={option.value}
+						type="button"
+						onClick={() => onTabChange(option.value)}
+						className={cn(
+							"h-9 shrink-0 rounded-full px-3.5 text-sm transition-colors",
+							tab === option.value
+								? "bg-foreground text-background font-medium"
+								: "bg-accent text-foreground",
+						)}
+					>
+						{option.label}
+					</button>
+				))}
+			</div>
+
+			{current && (
+				<LabeledSlider
+					label="Intensidade"
+					value={intensity}
+					min={0}
+					max={100}
+					step={1}
+					format={(value) => `${Math.round(value)}`}
+					onChange={(value) => {
+						setIntensity(value);
+						writer.preview({ [EFFECT_PARAM_KEYS.intensity]: value });
+					}}
+					onCommit={(value) =>
+						writer.commitPreview({ [EFFECT_PARAM_KEYS.intensity]: value })
+					}
+				/>
+			)}
+
+			<div className="min-h-0 flex-1 overflow-y-auto pt-1">
+				<TileGrid>
+					<Tile
+						label="Nenhum"
+						isActive={!current}
+						onClick={() => writer.commit({ [EFFECT_PARAM_KEYS.type]: "none" })}
+					>
+						<span className="text-muted-foreground text-xl">⊘</span>
+					</Tile>
+					{visible.map((effect) => (
+						<Tile
+							key={effect.id}
+							label={effect.label}
+							isActive={current?.id === effect.id}
+							onClick={() =>
+								writer.commit({
+									[EFFECT_PARAM_KEYS.type]: effect.id,
+									[EFFECT_PARAM_KEYS.intensity]: intensity,
+								})
+							}
+						>
+							<EffectThumb
+								effectId={effect.id}
+								animate={current?.id === effect.id && effect.animated}
+							/>
+						</Tile>
+					))}
+				</TileGrid>
+			</div>
+		</div>
 	);
 }

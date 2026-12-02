@@ -21,7 +21,7 @@ import { resolveColorAtTime, resolveOpacityAtTime } from "@/animation/values";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { videoCache } from "@/services/video-cache/service";
 import { type ClipMotion, computeMotionModifiers } from "@/motion";
-import { applyColorGrade } from "@/color-grade";
+import { type MotionFx, processSourceFrame } from "@/frame-fx";
 import type { Transform } from "@/rendering";
 import type { CanvasRenderer } from "./canvas-renderer";
 import type { AnyBaseNode } from "./nodes/base-node";
@@ -159,14 +159,21 @@ function applyMotion({
 	context: ResolveContext;
 	effectWidth: number;
 	effectHeight: number;
-}): { transform: Transform; opacity: number; effectPasses: EffectPass[][] } {
-	if (!motion || (!motion.in && !motion.out)) {
-		return { transform, opacity, effectPasses };
+}): {
+	transform: Transform;
+	opacity: number;
+	effectPasses: EffectPass[][];
+	motionFx: MotionFx | null;
+	clipSeconds: number;
+} {
+	const clipSeconds = ticksToSeconds(clipTime);
+	if (!motion || (!motion.in && !motion.out && !motion.loop)) {
+		return { transform, opacity, effectPasses, motionFx: null, clipSeconds };
 	}
 
 	const modifiers = computeMotionModifiers({
 		motion,
-		clipSeconds: ticksToSeconds(clipTime),
+		clipSeconds,
 		durationSeconds: ticksToSeconds(duration),
 		canvasWidth: context.renderer.width,
 		canvasHeight: context.renderer.height,
@@ -185,8 +192,8 @@ function applyMotion({
 	return {
 		transform: {
 			...transform,
-			scaleX: transform.scaleX * modifiers.scale,
-			scaleY: transform.scaleY * modifiers.scale,
+			scaleX: transform.scaleX * modifiers.scale * modifiers.stretchX,
+			scaleY: transform.scaleY * modifiers.scale * modifiers.stretchY,
 			position: {
 				x: transform.position.x + modifiers.offsetX,
 				y: transform.position.y + modifiers.offsetY,
@@ -196,6 +203,27 @@ function applyMotion({
 		opacity: opacity * modifiers.opacity,
 		effectPasses:
 			blurPasses.length > 0 ? [...effectPasses, blurPasses] : effectPasses,
+		motionFx: {
+			flash: modifiers.flash,
+			glitch: modifiers.glitch,
+			pixelate: modifiers.pixelate,
+		},
+		clipSeconds,
+	};
+}
+
+function frameStyleFor({
+	node,
+	visualState,
+}: {
+	node: { params: VisualNodeParams };
+	visualState: { motionFx?: MotionFx | null; clipSeconds?: number };
+}) {
+	return {
+		grade: node.params.colorGrade,
+		effect: node.params.clipEffect,
+		motionFx: visualState.motionFx ?? null,
+		clipSeconds: visualState.clipSeconds ?? 0,
 	};
 }
 
@@ -304,13 +332,13 @@ async function resolveVideoNode({
 
 	return {
 		...visualState,
-		source: applyColorGrade({
+		source: processSourceFrame({
 			owner: node,
 			source: frame.canvas,
 			width: frame.canvas.width,
 			height: frame.canvas.height,
 			frameKey: sourceTimeTicks,
-			grade: node.params.colorGrade,
+			style: frameStyleFor({ node, visualState }),
 		}),
 		sourceWidth: frame.canvas.width,
 		sourceHeight: frame.canvas.height,
@@ -340,13 +368,13 @@ async function resolveImageNode({
 
 	return {
 		...visualState,
-		source: applyColorGrade({
+		source: processSourceFrame({
 			owner: node,
 			source: source.source,
 			width: source.width,
 			height: source.height,
 			frameKey: "image",
-			grade: node.params.colorGrade,
+			style: frameStyleFor({ node, visualState }),
 		}),
 		sourceWidth: source.width,
 		sourceHeight: source.height,
@@ -375,13 +403,13 @@ async function resolveStickerNode({
 
 	return {
 		...visualState,
-		source: applyColorGrade({
+		source: processSourceFrame({
 			owner: node,
 			source: source.source,
 			width: sourceWidth,
 			height: sourceHeight,
 			frameKey: "sticker",
-			grade: node.params.colorGrade,
+			style: frameStyleFor({ node, visualState }),
 		}),
 		sourceWidth,
 		sourceHeight,

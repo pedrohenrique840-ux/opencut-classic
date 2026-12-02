@@ -38,6 +38,7 @@ import { AssetsPanelView } from "@/components/editor/panels/assets";
 import { PropertiesPanel } from "@/components/editor/panels/properties";
 import {
 	AnimationPanel,
+	EffectsPanel,
 	FilterPanel,
 	supportsColorGrade,
 	supportsMotion,
@@ -45,7 +46,12 @@ import {
 	useSelectedClip,
 } from "./clip-style-panels";
 
-type ClipSheetKind = "properties" | "animation" | "transition" | "filters";
+type ClipSheetKind =
+	| "properties"
+	| "animation"
+	| "transition"
+	| "effects"
+	| "filters";
 
 type OpenSheet = { kind: "assets"; tab: Tab } | { kind: ClipSheetKind } | null;
 
@@ -53,6 +59,7 @@ const CLIP_SHEET_TITLES: Record<ClipSheetKind, string> = {
 	properties: "Editar",
 	animation: "Animação",
 	transition: "Transição",
+	effects: "Efeitos",
 	filters: "Filtros",
 };
 
@@ -302,6 +309,8 @@ function SheetContent({ kind }: { kind: "assets" | ClipSheetKind }) {
 			return <AnimationPanel />;
 		case "transition":
 			return <TransitionPanel />;
+		case "effects":
+			return <EffectsPanel />;
 		case "filters":
 			return <FilterPanel />;
 		default:
@@ -348,6 +357,14 @@ function SelectionToolbar({
 					icon={TransitionTopIcon}
 					isActive={openSheet === "transition"}
 					onClick={() => onOpen("transition")}
+				/>
+			)}
+			{canFilter && (
+				<ToolButton
+					label="Efeitos"
+					icon={MagicWand05Icon}
+					isActive={openSheet === "effects"}
+					onClick={() => onOpen("effects")}
 				/>
 			)}
 			{canFilter && (

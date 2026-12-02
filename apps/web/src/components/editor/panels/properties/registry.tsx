@@ -30,6 +30,7 @@ import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { OcShapesIcon } from "@/components/icons";
 import {
 	AnimationPanel,
+	EffectsPanel,
 	FilterPanel,
 	TransitionPanel,
 } from "@/components/editor/mobile/clip-style-panels";
@@ -213,6 +214,19 @@ function buildTransitionTab(): PropertiesTabDef {
 	};
 }
 
+function buildVideoFxTab(): PropertiesTabDef {
+	return {
+		id: "video-fx",
+		label: "FX",
+		icon: <HugeiconsIcon icon={MagicWand05Icon} size={16} />,
+		content: () => (
+			<div className="h-full pt-3">
+				<EffectsPanel />
+			</div>
+		),
+	};
+}
+
 function buildColorTab(): PropertiesTabDef {
 	return {
 		id: "color",
@@ -303,6 +317,7 @@ function getVideoConfig({
 			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
+			buildVideoFxTab(),
 			buildColorTab(),
 			buildAnimationTab(),
 			buildTransitionTab(),
@@ -322,6 +337,7 @@ function getImageConfig({
 			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
+			buildVideoFxTab(),
 			buildColorTab(),
 			buildAnimationTab(),
 			buildTransitionTab(),
@@ -340,6 +356,7 @@ function getStickerConfig({
 			buildTransformTab({ element }),
 			buildBlendingTab({ element }),
 			buildClipEffectsTab({ element }),
+			buildVideoFxTab(),
 			buildColorTab(),
 			buildAnimationTab(),
 		],

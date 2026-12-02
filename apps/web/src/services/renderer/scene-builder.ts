@@ -19,6 +19,7 @@ import {
 } from "@/rendering";
 import { resolveTrackMotions } from "@/motion";
 import { readColorGrade } from "@/color-grade";
+import { readClipEffect } from "@/frame-fx";
 
 const PREVIEW_MAX_IMAGE_SIZE = 2048;
 
@@ -88,6 +89,7 @@ function buildTrackNodes({
 							masks: element.masks ?? [],
 							motion,
 							colorGrade: readColorGrade({ params: element.params }),
+							clipEffect: readClipEffect({ params: element.params }),
 						}),
 					);
 				}
@@ -107,6 +109,7 @@ function buildTrackNodes({
 							masks: element.masks ?? [],
 							motion,
 							colorGrade: readColorGrade({ params: element.params }),
+							clipEffect: readClipEffect({ params: element.params }),
 							...(isPreview && {
 								maxSourceSize: PREVIEW_MAX_IMAGE_SIZE,
 							}),
@@ -148,6 +151,7 @@ function buildTrackNodes({
 						effects: element.effects ?? [],
 						motion,
 						colorGrade: readColorGrade({ params: element.params }),
+							clipEffect: readClipEffect({ params: element.params }),
 					}),
 				);
 			}
